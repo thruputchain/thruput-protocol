@@ -4,12 +4,24 @@
 
 namespace hogd {
 
+// ShardIdentity tells which shard of a validator's database a hogdb process
+// is. A validator can split its database across several hogdb processes, and
+// each process is one shard. shard_id numbers the shard, from 0 to
+// total_shards - 1. total_shards is the number of shards the validator runs.
+// The mempool, executors and auth server use shard_id to tell the shards
+// apart.
+struct ShardIdentity {
+  unsigned int shard_id;
+  unsigned int total_shards;
+};
+
 // ShardCard uniquely describes a database shard instance and its initial
 // state.
 struct ShardCard {
   ProtocolCommit protocol;
   UPID upid;
   BlockHeight block_height;
+  ShardIdentity identity;
   // This is the db address that the executor should connect to.
   ServerAddress address_for_exec;
   // This is the db address that the scheduler should connect to.
