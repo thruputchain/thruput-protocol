@@ -43,6 +43,7 @@
     "readiness_detail": {"type": "string"},
     "positions": {
       "type": "array",
+      "maxItems": 64,
       "items": {
         "type": "object",
         "required": ["name", "height"],
@@ -56,6 +57,11 @@
     }
   },
   "additionalProperties": true,
+  "oneOf": [
+    {"properties": {"readiness": {"const": "starting"}, "status": {"const": "starting"}}},
+    {"properties": {"readiness": {"const": "ready"}, "status": {"const": "ok"}}},
+    {"properties": {"readiness": {"const": "not_ready"}, "status": {"const": "error"}}}
+  ],
   "$defs": {
     "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
   },

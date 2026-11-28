@@ -18,15 +18,15 @@ allocations as they are, including the odd ones.
 
 | Number | Program | Versions | File | Served by | Gated | Retired |
 |---|---|---|---|---|---|---|
-| `0x20000000` | Operator | 1 | `operator.x` | every daemon | yes | — |
+| `0x20000000` | Operator | 1 | `operator.x` | Rust coordinator (planned; other daemons later) | yes | — |
 | `0x11117667` | CoordScheduler | 1 | `coord_sched.x` | coordinator | no | — |
 | `0x2233cccc` | Repair | 1, 2 | `repair_deprecated.x` (v1), `repair.x` (v2) | — | no | — |
 | `0x3eef0505` | Discovery | 1 | `discovery_deprecated.x` | chuckd | no | — |
 | `0x3eef0707` | Discovery | 2 | `discovery.x` | — | no | — |
 | `0x4321aaaa` | IndexerBlockExplorer | 1 | `indexer.x` | indexer | no | — |
-| `0x4321aaac` | EventIndexer | 1 | `indexer.x` | — | no | — |
+| `0x4321aaac` | EventIndexer | 1 | `indexer.x` | event server | no | — |
 | `0x4321abcd` | Catchup | 1 | `catchup.x` | — | no | — |
-| `0x44424757` | DbGateway | 1 | `db_gateway.x` | — | no | — |
+| `0x44424757` | DbGateway | 1 | `db_gateway.x` | DB | no | — |
 | `0x56475759` | ViewGateway | 1 | `view_gateway.x` | executor | no | — |
 | `0x76671111` | SchedulerCoord | 1 | `sched_coord.x` | scheduler | no | — |
 | `0x7ee79996` | SchedEvent | 1 | `sched_event.x` | — | no | — |
@@ -82,7 +82,7 @@ The `.x` file keeps both version blocks.
 - Remove the older block after one release cycle in which no supported release
   calls it.
 - Removing it means listing the version as retired, in the registry and in
-  `rpc-gate.txt` (`retired <Program> <version>`), in the same PR.
+  `rpc-gate.txt` (`retired <program-number> <version>`), in the same PR.
 
 ## 4. Clients negotiate
 
@@ -114,8 +114,10 @@ How the tool applies the gate:
 - xdrcompat reads `rpc-gate.txt` at both the base and the head revision. The
   gated files are the union of both, so a PR cannot ungate a file. Ungating
   takes a separate change.
-- `retired <Program> <version>` lines come from the head revision only. A
-  retirement lands in the same PR that removes the version block.
+- `retired <program-number> <version>` lines come from the head revision only.
+  The program number is hex (`0x20000000`) or decimal, not a name, because two
+  programs can share a short name. A retirement lands in the same PR that
+  removes the version block.
 - Exit codes: 0 clean, 1 advisory findings only, 3 a gated finding, 2 error.
   CI fails on 2 and 3.
 
@@ -143,8 +145,9 @@ and `positions`.
 
 ### Readiness
 
-- `starting` until the daemon is registered with its scheduler and genesis is
-  done (it has a committed tip). Then `ready`.
+- The coordinator is `starting` until it is registered with its scheduler and
+  genesis is done (it has a committed tip). Then `ready`. Other daemons define
+  their own start condition.
 - The coordinator does not report `not_ready` in Operator version 1. Serious
   failures are fail-stop, so there is no degraded state. The value stays in the
   enum because a new value later would need a new program version.
