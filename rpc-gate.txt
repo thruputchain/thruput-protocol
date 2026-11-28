@@ -1,4 +1,4 @@
-# Files whose xdrcompat findings block CI. Read from the head revision.
+# Files whose xdrcompat findings block CI. Read from the base and head revisions (gated files are the union).
 #   gate <file.x>
 #   retired <Program> <version-number>   (an interface version removed on purpose)
 gate operator.x

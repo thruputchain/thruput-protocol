@@ -92,10 +92,14 @@ retired Operator 1
 - `retired <Program> <version-number>`: an interface version that was removed
   on purpose. The R7 "version removed" finding for it is dropped.
 
-The tool reads `rpc-gate.txt` from the head revision with git, never from the
-working directory. A missing file is an empty gate, so a change cannot loosen
-its own check by editing the working copy, and revisions without the file stay
-fully advisory. Any other git failure is an error (exit 2).
+The tool reads `rpc-gate.txt` with git from both revisions, never from the
+working directory. Gated files are the union of the base and head `gate` lines,
+so a change cannot ungate a file by deleting `rpc-gate.txt` or its own `gate`
+line; ungating takes a separate change that lands first. `retired` lines come
+from the head only, so a change can retire a version it removes by adding the
+`retired` line itself. A file missing at a revision contributes nothing, so
+revisions without it stay fully advisory. Any other git failure is an error
+(exit 2).
 
 ## Reporting
 

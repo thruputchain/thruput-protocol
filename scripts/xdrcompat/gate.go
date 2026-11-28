@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// gateFile is read from the head revision at the repository root.
+// gateFile is read from the base and head revisions at the repository root.
 const gateFile = "rpc-gate.txt"
 
 // Gate lists the files whose findings block CI, and the interface versions
@@ -49,9 +49,9 @@ func ParseGate(text string) (*Gate, error) {
 	return g, nil
 }
 
-// LoadGate reads rpc-gate.txt from ref with git. The working directory is
+// loadGateAt reads rpc-gate.txt from ref with git. The working directory is
 // never read. A missing file is an empty gate; any git failure is an error.
-func LoadGate(repo, ref string) (*Gate, error) {
+func loadGateAt(repo, ref string) (*Gate, error) {
 	listing, err := gitOutput(repo, "ls-tree", "--name-only", ref, "--", gateFile)
 	if err != nil {
 		return nil, err
@@ -64,6 +64,26 @@ func LoadGate(repo, ref string) (*Gate, error) {
 		return nil, err
 	}
 	return ParseGate(text)
+}
+
+// LoadGate returns the gate for a comparison. Gated files are the union of the
+// base and head gates, so a change cannot ungate a file by deleting
+// rpc-gate.txt or its own `gate` line. Retired versions come from the head
+// only: adding a `retired` line in the same change is how a version is removed
+// on purpose.
+func LoadGate(repo, base, head string) (*Gate, error) {
+	bg, err := loadGateAt(repo, base)
+	if err != nil {
+		return nil, err
+	}
+	hg, err := loadGateAt(repo, head)
+	if err != nil {
+		return nil, err
+	}
+	for f := range bg.Files {
+		hg.Files[f] = true
+	}
+	return hg, nil
 }
 
 // ApplyGate drops R7 findings for retired versions and marks findings that

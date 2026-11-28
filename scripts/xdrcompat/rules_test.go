@@ -664,7 +664,7 @@ func TestLoadGateReadsHeadRevision(t *testing.T) {
 	git(t, d, "add", ".")
 	git(t, d, "commit", "-m", "no gate")
 	first := git(t, d, "rev-parse", "HEAD")
-	g, err := LoadGate(d, first)
+	g, err := LoadGate(d, first, first)
 	if err != nil || len(g.Files) != 0 {
 		t.Fatalf("missing file is an empty gate: %v %#v", err, g)
 	}
@@ -673,17 +673,17 @@ func TestLoadGateReadsHeadRevision(t *testing.T) {
 	}
 	git(t, d, "add", ".")
 	git(t, d, "commit", "-m", "gate")
-	if g, err = LoadGate(d, "HEAD"); err != nil || !g.Files["a.x"] {
+	if g, err = LoadGate(d, first, "HEAD"); err != nil || !g.Files["a.x"] {
 		t.Fatalf("gate at head: %v %#v", err, g)
 	}
 	// The working copy is never read.
 	if err := os.WriteFile(filepath.Join(d, "rpc-gate.txt"), []byte("gate b.x\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if g, err = LoadGate(d, "HEAD"); err != nil || g.Files["b.x"] {
+	if g, err = LoadGate(d, first, "HEAD"); err != nil || g.Files["b.x"] {
 		t.Fatalf("working copy leaked: %v %#v", err, g)
 	}
-	if _, err = LoadGate(d, "no-such-ref"); err == nil {
+	if _, err = LoadGate(d, first, "no-such-ref"); err == nil {
 		t.Fatal("a bad ref is an error, not an empty gate")
 	}
 }
@@ -737,5 +737,71 @@ func TestCIWrapperFailsOnGatedFinding(t *testing.T) {
 		if !strings.Contains(string(rendered), want) {
 			t.Fatalf("summary is missing %q:\n%s", want, rendered)
 		}
+	}
+}
+
+func gateRepo(t *testing.T) string {
+	t.Helper()
+	d := t.TempDir()
+	git(t, d, "init")
+	git(t, d, "config", "user.email", "test@example.com")
+	git(t, d, "config", "user.name", "Test")
+	return d
+}
+
+func commitFile(t *testing.T, d, name, content string) string {
+	t.Helper()
+	if content == "" {
+		git(t, d, "rm", "-q", name)
+	} else {
+		if err := os.WriteFile(filepath.Join(d, name), []byte(content), 0600); err != nil {
+			t.Fatal(err)
+		}
+		git(t, d, "add", ".")
+	}
+	git(t, d, "commit", "-m", "change "+name)
+	return git(t, d, "rev-parse", "HEAD")
+}
+
+func TestLoadGateUnionsBaseAndHead(t *testing.T) {
+	d := gateRepo(t)
+	base := commitFile(t, d, "rpc-gate.txt", "gate operator.x\n")
+	removedLine := commitFile(t, d, "rpc-gate.txt", "gate other.x\n")
+	deleted := commitFile(t, d, "rpc-gate.txt", "")
+
+	// The head deletes the gate file: the base's gate still applies.
+	g, err := LoadGate(d, base, deleted)
+	if err != nil || !g.Files["operator.x"] {
+		t.Fatalf("deleting rpc-gate.txt must not ungate: %v %#v", err, g)
+	}
+	// The head drops the line: still gated, and the head's own lines count too.
+	g, err = LoadGate(d, base, removedLine)
+	if err != nil || !g.Files["operator.x"] || !g.Files["other.x"] {
+		t.Fatalf("union of base and head: %v %#v", err, g)
+	}
+	// Base without the file contributes nothing; head-only additions count.
+	g, err = LoadGate(d, deleted, removedLine)
+	if err != nil || !g.Files["other.x"] || g.Files["operator.x"] {
+		t.Fatalf("head-only gate: %v %#v", err, g)
+	}
+	if _, err = LoadGate(d, "no-such-ref", base); err == nil {
+		t.Fatal("a bad base ref is an error")
+	}
+}
+
+func TestLoadGateRetiredComesFromHeadOnly(t *testing.T) {
+	d := gateRepo(t)
+	base := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired Operator 7\n")
+	head := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired Operator 1\n")
+	g, err := LoadGate(d, base, head)
+	if err != nil || !g.Retired["Operator"][1] || g.Retired["Operator"][7] {
+		t.Fatalf("retired is head-only: %v %#v", err, g)
+	}
+
+	// Adding the retired line in the same change drops the R7 finding.
+	old := model(t, map[string]string{"operator.x": "program Operator { version Operator1 { void ping(void)=1; }=1; version Operator2 { void ping(void)=1; }=2; }=0x20000000;"})
+	cur := model(t, map[string]string{"operator.x": "program Operator { version Operator2 { void ping(void)=1; }=2; }=0x20000000;"})
+	if got := ApplyGate(g, Check(old, cur)); len(got) != 0 {
+		t.Fatalf("retired from head must drop the finding: %#v", got)
 	}
 }

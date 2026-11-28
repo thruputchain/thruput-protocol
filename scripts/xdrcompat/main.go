@@ -224,7 +224,7 @@ func main() {
 		os.Exit(2)
 	}
 
-	gate, err := LoadGate(*repo, *head)
+	gate, err := LoadGate(*repo, *base, *head)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(2)
