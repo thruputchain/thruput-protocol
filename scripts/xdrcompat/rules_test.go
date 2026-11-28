@@ -881,3 +881,21 @@ func TestLoadGateWarnsAboutUnknownGatedFile(t *testing.T) {
 		t.Fatalf("want typo.x reported: %v %v", err, missing)
 	}
 }
+
+func TestGatedEnumGainingACaseIsGated(t *testing.T) {
+	base := model(t, map[string]string{
+		"operator.x": "enum Ready { STARTING = 0, READY = 1 };",
+		"wire.x":     "enum Kind { A = 0 };",
+	})
+	head := model(t, map[string]string{
+		"operator.x": "enum Ready { STARTING = 0, READY = 1, DRAINING = 2 }; enum Fresh { X = 0 };",
+		"wire.x":     "enum Kind { A = 0, B = 1 };",
+	})
+	got := GatedCheck(mustGate(t, "gate operator.x\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R4" || got[0].Subject != "enum Ready" || !got[0].Gated || !strings.Contains(got[0].Detail, "DRAINING = 2 was added") {
+		t.Fatalf("want one gated R4 for the added Ready case only: %#v", got)
+	}
+	if got := GatedCheck(mustGate(t, "gate other.x\n"), base, head); len(got) != 0 {
+		t.Fatalf("added cases in ungated files are not findings: %#v", got)
+	}
+}

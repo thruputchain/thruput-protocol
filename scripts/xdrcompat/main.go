@@ -247,7 +247,7 @@ func main() {
 	for _, f := range missing {
 		fmt.Fprintf(os.Stderr, "warning: rpc-gate.txt gates %s, which exists at neither revision\n", f)
 	}
-	findings := ApplyGate(gate, Check(baseModel, headModel))
+	findings := GatedCheck(gate, baseModel, headModel)
 	exitCode := 0
 	for _, f := range findings {
 		if f.Gated {

@@ -113,7 +113,8 @@ The `.x` file keeps both version blocks.
 
 Where a set of names will grow (like position names), use a bounded string that
 the `.x` comments document. Do not use an enum. Enums are for sets that are
-closed by design. Readers must handle a value they do not know: it decodes.
+closed by design: an old client cannot decode a new enum value. Readers must
+accept a string name they do not know, because it decodes.
 
 ## 6. Gate
 
@@ -121,8 +122,9 @@ A program becomes gated when it adopts these conventions. `rpc-gate.txt` is the
 machine-readable gate list. To gate a program, add `gate <file.x>` to
 `rpc-gate.txt` in the PR that adopts the conventions.
 
-CI then fails on any xdrcompat finding that involves a gated file. The gate
-checks layout. Reviewers check meaning: what a field or procedure means, and
+CI then fails on any xdrcompat finding that involves a gated file. In a gated
+file every enum is closed, so adding a case to an existing enum is also a
+finding (elsewhere it stays allowed). The gate checks layout. Reviewers check meaning: what a field or procedure means, and
 field order.
 
 How the tool applies the gate:

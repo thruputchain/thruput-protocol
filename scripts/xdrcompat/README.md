@@ -91,7 +91,9 @@ retired 0x20000000 1
   ungated file. A gated file that exists at neither revision prints a warning
   on stderr (a typo guard, not an error). Gated findings print
   with a `[gated] ` prefix and make the tool exit 3. All other findings stay
-  advisory (exit 1).
+  advisory (exit 1). Enums in a gated file are closed: a case added to an
+  existing enum is a gated R4 finding. In other files an added case is not a
+  finding.
 - `retired <program-number> <version-number>`: an interface version that was
   removed on purpose. The program number is hex (`0x20000000`) or decimal. It
   is a number, not a name, because two programs can share a short name. The R7
