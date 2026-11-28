@@ -72,7 +72,23 @@ Adding a procedure needs no new version.
 
 A new version gets **new type names and new procedure names** (`Operator2Status`,
 `operator2_status`). It keeps the procedure numbers. The old version's types
-stay unchanged. goxdr requires unique names across the protocol.
+stay unchanged.
+
+Where these rules come from, and what can change later:
+
+- **Type names** come from XDR. RFC 4506 has one namespace for type and
+  constant names, with no scope per program version, and we compile all `.x`
+  files together. So a changed type needs a new name. This is the usual
+  ONC-RPC practice (NFSv3 names its types `fattr3`, `GETATTR3res`). We expect
+  to keep this rule.
+- **Procedure names** come from our tools, not from the RPC language. RFC 5531
+  §12.2 only requires a procedure name to be unique inside its version. x23c
+  and xdrc already scope procedures by version (in Rust,
+  `Operator_Operator1::operator_status`). goxdr does not: it emits one Go type
+  per procedure name (`xdrProc_operator_status`), so two versions with the same
+  procedure name do not compile. When goxdr scopes procedures by version, or
+  the Go bindings stop building these programs, a new version can keep its
+  procedure names. The procedure numbers stay the same either way.
 
 ## 3. Adjacent versions
 
