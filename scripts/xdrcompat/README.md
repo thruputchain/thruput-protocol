@@ -56,7 +56,9 @@ The loader examines only `.x` files at the protocol repository root. Nested
 tool fixtures and other non-production files are excluded, and so are
 `discovery_deprecated.x` and `multiplex_deprecated.x`: `discovery.x` and
 `multiplex.x` redeclare their names, which the parser rejects as ambiguous, so
-the deprecated files are not checked for wire compatibility. The parser covers
+the deprecated files are not checked for wire compatibility. They are not
+checked for program-number collisions either: a gated program that reuses a
+number owned by an excluded file is not reported. The parser covers
 the XDR syntax used by this repository, including its anonymous inline
 aggregates; it is not a general-purpose implementation of every rpcgen dialect
 or preprocessor. The checker evaluates schema-level wire compatibility. It
@@ -65,11 +67,35 @@ binding compatibility, or whether a removed type is still used outside the
 program declarations present here. Source paths are reported; line numbers are
 not currently tracked.
 
-The tool exits 0 when clean, 1 for compatibility findings, and 2 when it cannot
-load or parse either revision. CI keeps exit 1 advisory but fails on exit 2.
+The tool exits 0 when clean, 1 for advisory findings only, 3 when any finding
+is gated, and 2 when it cannot load or parse either revision (or read the gate
+file). CI keeps exit 1 advisory but fails on exits 2 and 3.
 Pull requests compare their merge base with the exact PR head. Pushes compare
 the event's before/after commits; an initial push uses Git's empty tree so the
 whole pushed history is represented.
+
+## Gating
+
+`rpc-gate.txt` at the repository root names the programs that must not change
+incompatibly. One directive per line; `#` starts a comment:
+
+```text
+gate operator.x
+retired Operator 1
+```
+
+- `gate <file.x>`: a finding is gated when that file is its base or head
+  source. A program-number collision is gated when any owner is a gated file,
+  even if the colliding program is in an ungated file. Gated findings print
+  with a `[gated] ` prefix and make the tool exit 3. All other findings stay
+  advisory (exit 1).
+- `retired <Program> <version-number>`: an interface version that was removed
+  on purpose. The R7 "version removed" finding for it is dropped.
+
+The tool reads `rpc-gate.txt` from the head revision with git, never from the
+working directory. A missing file is an empty gate, so a change cannot loosen
+its own check by editing the working copy, and revisions without the file stay
+fully advisory. Any other git failure is an error (exit 2).
 
 ## Reporting
 

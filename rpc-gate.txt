@@ -1,0 +1,4 @@
+# Files whose xdrcompat findings block CI. Read from the head revision.
+#   gate <file.x>
+#   retired <Program> <version-number>   (an interface version removed on purpose)
+gate operator.x

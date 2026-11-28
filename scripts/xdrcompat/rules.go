@@ -13,14 +13,23 @@ type Finding struct {
 	Remedy     string `json:"remedy"`
 	BaseOrigin string `json:"base_origin,omitempty"`
 	HeadOrigin string `json:"head_origin,omitempty"`
+	// Program and Version identify a removed interface version (R7 only).
+	Program string `json:"program,omitempty"`
+	Version uint32 `json:"version,omitempty"`
+	// Gated is set by ApplyGate for findings that involve a gated file.
+	Gated bool `json:"gated,omitempty"`
 }
 
 func (f Finding) Render() string {
+	prefix := ""
+	if f.Gated {
+		prefix = "[gated] "
+	}
 	where := ""
 	if f.BaseOrigin != "" || f.HeadOrigin != "" {
 		where = fmt.Sprintf("\n      source: %s -> %s", dash(f.BaseOrigin), dash(f.HeadOrigin))
 	}
-	return fmt.Sprintf("  %s  %s\n      %s%s\n      -> %s", f.Rule, f.Subject, f.Detail, where, f.Remedy)
+	return fmt.Sprintf("  %s%s  %s\n      %s%s\n      -> %s", prefix, f.Rule, f.Subject, f.Detail, where, f.Remedy)
 }
 func dash(s string) string {
 	if s == "" {
@@ -161,7 +170,7 @@ func Check(base, head *Model) []Finding {
 			v := p.Versions[vn]
 			nv, ok := np.Versions[vn]
 			if !ok {
-				out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("%s version %s (=%d)", p.Name, v.Name, vn), Detail: "interface version was removed", Remedy: "serve version N alongside N+1 until peers have migrated", BaseOrigin: v.Origin.Path})
+				out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("%s version %s (=%d)", p.Name, v.Name, vn), Detail: "interface version was removed", Remedy: "serve version N alongside N+1 until peers have migrated", BaseOrigin: v.Origin.Path, Program: p.Name, Version: uint32(vn)})
 				continue
 			}
 			for _, pn := range sortedIntKeys(v.Procs) {

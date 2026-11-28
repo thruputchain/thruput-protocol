@@ -38,6 +38,7 @@ count=$(sed -n 's/^\([0-9][0-9]*\) wire-compatibility violation.*/\1/p' "$report
 case $status in
     0) headline=':white_check_mark: No wire-compatibility violations.' ;;
     1) headline=":warning: ${count:-Some} wire-compatibility violation(s) found. This is **advisory** and does not block the merge." ;;
+    3) headline=':x: XDR evolution rules: a gated program changed incompatibly.' ;;
     *) headline=':x: `xdrcompat` could not run. This is an operational failure, not a finding.' ;;
 esac
 
@@ -48,7 +49,7 @@ esac
 render() {
     local limit=$1
     echo "$marker"
-    echo '### XDR evolution rules (advisory)'
+    echo '### XDR evolution rules'
     echo
     echo "$headline"
     echo
@@ -106,7 +107,8 @@ if [[ ${GITHUB_EVENT_NAME:-} == pull_request && -n ${PR_NUMBER:-} && -n ${GH_TOK
     fi
 fi
 
-# Compatibility findings are advisory. Build/load/parse errors are not.
+# Findings are advisory unless they involve a gated file (exit 3). Build/load/
+# parse errors (exit 2) always fail.
 if [[ $status -eq 0 || $status -eq 1 ]]; then
     exit 0
 fi

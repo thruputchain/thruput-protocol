@@ -224,7 +224,20 @@ func main() {
 		os.Exit(2)
 	}
 
-	findings := Check(baseModel, headModel)
+	gate, err := LoadGate(*repo, *head)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(2)
+	}
+	findings := ApplyGate(gate, Check(baseModel, headModel))
+	exitCode := 0
+	for _, f := range findings {
+		if f.Gated {
+			exitCode = 3
+			break
+		}
+		exitCode = 1
+	}
 
 	if *annotate {
 		emitAnnotations(os.Stderr, findings)
@@ -240,10 +253,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "error: %v\n", err)
 			os.Exit(2)
 		}
-		if len(findings) > 0 {
-			os.Exit(1)
-		}
-		return
+		os.Exit(exitCode)
 	}
 
 	fmt.Printf("xdrcompat: %s...%s  (%d programs, %d structs, %d enums, %d unions)\n",
@@ -268,5 +278,5 @@ func main() {
 			fmt.Println()
 		}
 	}
-	os.Exit(1)
+	os.Exit(exitCode)
 }
