@@ -163,11 +163,14 @@ var escapeCommandData = strings.NewReplacer("%", "%25", "\r", "%0D", "\n", "%0A"
 var escapeCommandProperty = strings.NewReplacer(
 	"%", "%25", "\r", "%0D", "\n", "%0A", ":", "%3A", ",", "%2C")
 
-// emitAnnotations writes findings as GitHub Actions warning annotations, which
-// surface on the pull request's Files changed tab. Findings are advisory, so
-// these are warnings and never errors. The tool tracks source paths but not
-// line numbers, so each annotation anchors to its file.
+// emitAnnotations writes findings as GitHub Actions annotations, which surface
+// on the pull request's Files changed tab. Gated findings are errors and come
+// first, so the annotation cap cannot crowd them out; advisory findings are
+// warnings. The tool tracks source paths but not line numbers, so each
+// annotation anchors to its file.
 func emitAnnotations(w io.Writer, findings []Finding) {
+	findings = append([]Finding(nil), findings...)
+	sort.SliceStable(findings, func(i, j int) bool { return findings[i].Gated && !findings[j].Gated })
 	for i, f := range findings {
 		if len(findings) > maxAnnotations && i == maxAnnotations-1 {
 			fmt.Fprintf(w, "::warning title=xdrcompat::%s\n", escapeCommandData.Replace(
@@ -185,7 +188,11 @@ func emitAnnotations(w io.Writer, findings []Finding) {
 		if file != "" {
 			props = fmt.Sprintf("file=%s,%s", escapeCommandProperty.Replace(file), props)
 		}
-		fmt.Fprintf(w, "::warning %s::%s\n", props,
+		level := "warning"
+		if f.Gated {
+			level = "error"
+		}
+		fmt.Fprintf(w, "::%s %s::%s\n", level, props,
 			escapeCommandData.Replace(f.Detail+"\n-> "+f.Remedy))
 	}
 }
@@ -228,6 +235,14 @@ func main() {
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "error: %v\n", err)
 		os.Exit(2)
+	}
+	missing, err := MissingGatedFiles(*repo, gate, *base, *head)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(2)
+	}
+	for _, f := range missing {
+		fmt.Fprintf(os.Stderr, "warning: rpc-gate.txt gates %s, which exists at neither revision\n", f)
 	}
 	findings := ApplyGate(gate, Check(baseModel, headModel))
 	exitCode := 0

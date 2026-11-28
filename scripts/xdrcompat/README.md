@@ -81,16 +81,21 @@ incompatibly. One directive per line; `#` starts a comment:
 
 ```text
 gate operator.x
-retired Operator 1
+retired 0x20000000 1
 ```
 
 - `gate <file.x>`: a finding is gated when that file is its base or head
-  source. A program-number collision is gated when any owner is a gated file,
-  even if the colliding program is in an ungated file. Gated findings print
+  source. A finding about a whole program (collision, renumber, deletion)
+  involves every file that declares it. A program-number collision is gated
+  when any owner is a gated file, even if the colliding program is in an
+  ungated file. A gated file that exists at neither revision prints a warning
+  on stderr (a typo guard, not an error). Gated findings print
   with a `[gated] ` prefix and make the tool exit 3. All other findings stay
   advisory (exit 1).
-- `retired <Program> <version-number>`: an interface version that was removed
-  on purpose. The R7 "version removed" finding for it is dropped.
+- `retired <program-number> <version-number>`: an interface version that was
+  removed on purpose. The program number is hex (`0x20000000`) or decimal. It
+  is a number, not a name, because two programs can share a short name. The R7
+  "version removed" finding for it is dropped.
 
 The tool reads `rpc-gate.txt` with git from both revisions, never from the
 working directory. Gated files are the union of the base and head `gate` lines,
@@ -104,13 +109,15 @@ revisions without it stay fully advisory. Any other git failure is an error
 ## Reporting
 
 Advisory findings leave the job green, so the report has to travel to the
-reviewer rather than wait to be found. Every pull request run publishes the
+reviewer rather than wait to be found. Gated findings fail the job; the same
+report explains why. Every pull request run publishes the
 same report three ways:
 
 - a **pull request comment**, upserted through the `<!-- xdrcompat-report -->`
   marker so repeated pushes edit one comment in place instead of stacking;
-- **warning annotations** on the Files changed tab, anchored to each finding's
-  source file, capped at the ten GitHub renders per step with a notice naming
+- **annotations** on the Files changed tab, anchored to each finding's source
+  file: gated findings are errors and come first, advisory ones are warnings.
+  They are capped at the ten GitHub renders per step with a notice naming
   how many were withheld; and
 - the **job summary**, which carries the full untruncated report.
 

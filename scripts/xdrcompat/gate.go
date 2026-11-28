@@ -13,15 +13,18 @@ const gateFile = "rpc-gate.txt"
 // that were retired on purpose.
 type Gate struct {
 	Files   map[string]bool
-	Retired map[string]map[uint32]bool
+	Retired map[uint32]map[uint32]bool
 }
 
 // ParseGate reads rpc-gate.txt. One directive per line; '#' starts a comment.
 //
 //	gate <file.x>
-//	retired <Program> <version-number>
+//	retired <program-number> <version-number>
+//
+// The program number is hex (0x20000000) or decimal. Retirement is keyed by
+// number because two programs can share a short name.
 func ParseGate(text string) (*Gate, error) {
-	g := &Gate{Files: map[string]bool{}, Retired: map[string]map[uint32]bool{}}
+	g := &Gate{Files: map[string]bool{}, Retired: map[uint32]map[uint32]bool{}}
 	for i, line := range strings.Split(text, "\n") {
 		if c := strings.Index(line, "#"); c >= 0 {
 			line = line[:c]
@@ -34,19 +37,54 @@ func ParseGate(text string) (*Gate, error) {
 		case f[0] == "gate" && len(f) == 2:
 			g.Files[f[1]] = true
 		case f[0] == "retired" && len(f) == 3:
+			num, err := parseNumber(f[1])
+			if err != nil {
+				return nil, fmt.Errorf("%s:%d: bad program number %q", gateFile, i+1, f[1])
+			}
 			n, err := strconv.ParseUint(f[2], 10, 32)
 			if err != nil {
 				return nil, fmt.Errorf("%s:%d: bad version number %q", gateFile, i+1, f[2])
 			}
-			if g.Retired[f[1]] == nil {
-				g.Retired[f[1]] = map[uint32]bool{}
+			if g.Retired[num] == nil {
+				g.Retired[num] = map[uint32]bool{}
 			}
-			g.Retired[f[1]][uint32(n)] = true
+			g.Retired[num][uint32(n)] = true
 		default:
 			return nil, fmt.Errorf("%s:%d: bad directive %q", gateFile, i+1, strings.TrimSpace(line))
 		}
 	}
 	return g, nil
+}
+
+func parseNumber(s string) (uint32, error) {
+	base := 10
+	if strings.HasPrefix(s, "0x") || strings.HasPrefix(s, "0X") {
+		s, base = s[2:], 16
+	}
+	n, err := strconv.ParseUint(s, base, 32)
+	return uint32(n), err
+}
+
+// MissingGatedFiles returns gated files that exist at neither revision, so a
+// typo in rpc-gate.txt does not pass silently. Callers warn; it is not an error.
+func MissingGatedFiles(repo string, g *Gate, base, head string) ([]string, error) {
+	var missing []string
+	for _, f := range sortedKeys(g.Files) {
+		found := false
+		for _, ref := range []string{base, head} {
+			out, err := gitOutput(repo, "ls-tree", "--name-only", ref, "--", f)
+			if err != nil {
+				return nil, err
+			}
+			if strings.TrimSpace(out) != "" {
+				found = true
+			}
+		}
+		if !found {
+			missing = append(missing, f)
+		}
+	}
+	return missing, nil
 }
 
 // loadGateAt reads rpc-gate.txt from ref with git. The working directory is
@@ -92,7 +130,7 @@ func LoadGate(repo, base, head string) (*Gate, error) {
 func ApplyGate(g *Gate, findings []Finding) []Finding {
 	var out []Finding
 	for _, f := range findings {
-		if f.Rule == "R7" && f.Program != "" && g.Retired[f.Program][f.Version] {
+		if f.Rule == "R7" && g.Retired[f.ProgramNumber][f.Version] {
 			continue
 		}
 		for _, origin := range []string{f.BaseOrigin, f.HeadOrigin} {

@@ -2,6 +2,7 @@ package main
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -632,21 +633,21 @@ func TestGateIgnoresUngatedFiles(t *testing.T) {
 func TestGateDropsRetiredVersion(t *testing.T) {
 	base := model(t, map[string]string{"operator.x": "program Operator { version Operator1 { void ping(void)=1; }=1; version Operator2 { void ping(void)=1; }=2; }=0x20000000;"})
 	head := model(t, map[string]string{"operator.x": "program Operator { version Operator2 { void ping(void)=1; }=2; }=0x20000000;"})
-	if got := ApplyGate(mustGate(t, "gate operator.x\nretired Operator 1\n"), Check(base, head)); len(got) != 0 {
+	if got := ApplyGate(mustGate(t, "gate operator.x\nretired 0x20000000 1\n"), Check(base, head)); len(got) != 0 {
 		t.Fatalf("retired version must be dropped: %#v", got)
 	}
 	got := ApplyGate(mustGate(t, "gate operator.x\n"), Check(base, head))
-	if len(got) != 1 || got[0].Rule != "R7" || got[0].Program != "Operator" || got[0].Version != 1 || !got[0].Gated {
+	if len(got) != 1 || got[0].Rule != "R7" || got[0].Program != "Operator" || got[0].ProgramNumber != 0x20000000 || got[0].Version != 1 || !got[0].Gated {
 		t.Fatalf("want one gated R7 for Operator 1: %#v", got)
 	}
 }
 
 func TestParseGate(t *testing.T) {
-	g := mustGate(t, "# header\n\ngate operator.x  # trailing\nretired Operator 1\n  retired Operator 3\n")
-	if !g.Files["operator.x"] || len(g.Files) != 1 || !g.Retired["Operator"][1] || !g.Retired["Operator"][3] {
+	g := mustGate(t, "# header\n\ngate operator.x  # trailing\nretired 0x20000000 1\n  retired 536870912 3\n")
+	if !g.Files["operator.x"] || len(g.Files) != 1 || !g.Retired[0x20000000][1] || !g.Retired[0x20000000][3] {
 		t.Fatalf("parsed: %#v", g)
 	}
-	for _, bad := range []string{"frobnicate x.x\n", "gate\n", "retired Operator\n", "retired Operator x\n", "gate a.x b.x\n"} {
+	for _, bad := range []string{"frobnicate x.x\n", "gate\n", "retired 0x20000000\n", "retired 0x20000000 x\n", "retired Operator 1\n", "gate a.x b.x\n"} {
 		if _, err := ParseGate(bad); err == nil {
 			t.Fatalf("%q should be an error", bad)
 		}
@@ -713,10 +714,15 @@ func TestCIWrapperFailsOnGatedFinding(t *testing.T) {
 	cmd := exec.Command("bash", wrapper, d, base, "HEAD")
 	cmd.Dir = t.TempDir()
 	cmd.Env = noPullRequestEnv()
+	summary := filepath.Join(t.TempDir(), "summary.md")
+	cmd.Env = append(noPullRequestEnv(), "GITHUB_STEP_SUMMARY="+summary)
 	output, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
-	if !errors.As(err, &exitErr) || exitErr.ExitCode() == 0 {
-		t.Fatalf("a gated finding must fail the wrapper: err=%v output=%s", err, output)
+	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 3 {
+		t.Fatalf("a gated finding must fail the wrapper with exit 3: err=%v output=%s", err, output)
+	}
+	if !strings.Contains(string(output), "::error file=gated.x,title=R1 ") {
+		t.Fatalf("gated findings must annotate as errors:\n%s", output)
 	}
 	for _, want := range []string{"[gated] ", "R1"} {
 		if !strings.Contains(string(output), want) {
@@ -724,11 +730,6 @@ func TestCIWrapperFailsOnGatedFinding(t *testing.T) {
 		}
 	}
 
-	summary := filepath.Join(t.TempDir(), "summary.md")
-	cmd = exec.Command("bash", wrapper, d, base, "HEAD")
-	cmd.Dir = t.TempDir()
-	cmd.Env = append(noPullRequestEnv(), "GITHUB_STEP_SUMMARY="+summary)
-	_, _ = cmd.CombinedOutput()
 	rendered, err := os.ReadFile(summary)
 	if err != nil {
 		t.Fatal(err)
@@ -791,10 +792,10 @@ func TestLoadGateUnionsBaseAndHead(t *testing.T) {
 
 func TestLoadGateRetiredComesFromHeadOnly(t *testing.T) {
 	d := gateRepo(t)
-	base := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired Operator 7\n")
-	head := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired Operator 1\n")
+	base := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 7\n")
+	head := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 1\n")
 	g, err := LoadGate(d, base, head)
-	if err != nil || !g.Retired["Operator"][1] || g.Retired["Operator"][7] {
+	if err != nil || !g.Retired[0x20000000][1] || g.Retired[0x20000000][7] {
 		t.Fatalf("retired is head-only: %v %#v", err, g)
 	}
 
@@ -803,5 +804,72 @@ func TestLoadGateRetiredComesFromHeadOnly(t *testing.T) {
 	cur := model(t, map[string]string{"operator.x": "program Operator { version Operator2 { void ping(void)=1; }=2; }=0x20000000;"})
 	if got := ApplyGate(g, Check(old, cur)); len(got) != 0 {
 		t.Fatalf("retired from head must drop the finding: %#v", got)
+	}
+}
+
+func TestGateCoversEveryOriginOfAProgram(t *testing.T) {
+	repair := "program Repair { version Repair%d { void ping(void)=1; }=%d; }=0x2233cccc;"
+	base := model(t, map[string]string{
+		"repair_deprecated.x": fmt.Sprintf(repair, 1, 1),
+		"repair.x":            fmt.Sprintf(repair, 2, 2),
+	})
+	head := model(t, map[string]string{
+		"repair_deprecated.x": fmt.Sprintf(repair, 1, 1),
+		"repair.x":            fmt.Sprintf(repair, 2, 2),
+		"intruder.x":          "program Intruder { version Intruder1 { void ping(void)=1; }=1; }=0x2233cccc;",
+	})
+	// repair_deprecated.x sorts first or second depending on the parse order;
+	// gating either file must catch the collision.
+	for _, file := range []string{"repair_deprecated.x", "repair.x"} {
+		got := ApplyGate(mustGate(t, "gate "+file+"\n"), Check(base, head))
+		if len(got) != 1 || got[0].Rule != "R8" || !got[0].Gated {
+			t.Fatalf("gate %s: want one gated R8: %#v", file, got)
+		}
+	}
+}
+
+func TestRetirementIsKeyedByProgramNumber(t *testing.T) {
+	base := model(t, map[string]string{
+		"a.x": "namespace A { program P { version P1 { void ping(void)=1; }=1; version P2 { void ping(void)=1; }=2; }=0x20000001; }",
+		"b.x": "namespace B { program P { version P1 { void ping(void)=1; }=1; version P2 { void ping(void)=1; }=2; }=0x20000002; }",
+	})
+	head := model(t, map[string]string{
+		"a.x": "namespace A { program P { version P2 { void ping(void)=1; }=2; }=0x20000001; }",
+		"b.x": "namespace B { program P { version P2 { void ping(void)=1; }=2; }=0x20000002; }",
+	})
+	got := ApplyGate(mustGate(t, "gate a.x\ngate b.x\nretired 0x20000001 1\n"), Check(base, head))
+	if len(got) != 1 || got[0].ProgramNumber != 0x20000002 || !got[0].Gated {
+		t.Fatalf("retiring A's version must leave B's finding: %#v", got)
+	}
+}
+
+func TestGatedFindingsAnnotateFirstAsErrors(t *testing.T) {
+	var findings []Finding
+	for i := 0; i < 12; i++ {
+		findings = append(findings, Finding{Rule: "R1", Subject: "s", Detail: "d", Remedy: "r", HeadOrigin: "wire.x"})
+	}
+	findings = append(findings, Finding{Rule: "R3", Subject: "gated", Detail: "d", Remedy: "r", HeadOrigin: "operator.x", Gated: true})
+	var b strings.Builder
+	emitAnnotations(&b, findings)
+	lines := strings.Split(strings.TrimSpace(b.String()), "\n")
+	if !strings.HasPrefix(lines[0], "::error file=operator.x,title=R3 gated") {
+		t.Fatalf("gated finding must lead as an error:\n%s", b.String())
+	}
+	if strings.Count(b.String(), "::error") != 1 {
+		t.Fatalf("only gated findings are errors:\n%s", b.String())
+	}
+}
+
+func TestLoadGateWarnsAboutUnknownGatedFile(t *testing.T) {
+	d := gateRepo(t)
+	commitFile(t, d, "a.x", "struct A { int a; };")
+	head := commitFile(t, d, "rpc-gate.txt", "gate a.x\ngate typo.x\n")
+	g, err := LoadGate(d, head, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	missing, err := MissingGatedFiles(d, g, head, head)
+	if err != nil || len(missing) != 1 || missing[0] != "typo.x" {
+		t.Fatalf("want typo.x reported: %v %v", err, missing)
 	}
 }
