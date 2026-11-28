@@ -1,0 +1,83 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "thruput-health-v1",
+  "title": "thruput-health-v1",
+  "description": "Response of the HTTP /health endpoint. Consumers ignore fields they do not know. A breaking change makes a thruput-health-v2 schema.",
+  "type": "object",
+  "required": [
+    "process_name",
+    "pid",
+    "executable_path",
+    "last_updated_timestamp",
+    "status",
+    "current_block_height",
+    "schema",
+    "role",
+    "build",
+    "protocol_token",
+    "readiness",
+    "readiness_detail",
+    "positions"
+  ],
+  "properties": {
+    "process_name": {"type": "string"},
+    "pid": {"type": "integer"},
+    "executable_path": {"type": "string"},
+    "last_updated_timestamp": {"type": "string", "format": "date-time", "description": "RFC 3339, UTC."},
+    "status": {"enum": ["starting", "ok", "error"], "description": "Maps from readiness, for existing hogd consumers."},
+    "current_block_height": {"type": "integer", "minimum": -1, "description": "Height of the main position of the daemon. -1 while that position is absent."},
+    "schema": {"const": "thruput-health-v1"},
+    "role": {"type": "string"},
+    "build": {
+      "type": "object",
+      "required": ["version", "commit"],
+      "properties": {
+        "version": {"type": "string"},
+        "commit": {"type": "string"}
+      },
+      "additionalProperties": true
+    },
+    "protocol_token": {"type": "string"},
+    "network_hash": {"$ref": "#/$defs/hash"},
+    "readiness": {"enum": ["starting", "ready", "not_ready"]},
+    "readiness_detail": {"type": "string"},
+    "positions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["name", "height"],
+        "properties": {
+          "name": {"type": "string"},
+          "height": {"type": "integer", "minimum": 0},
+          "block_hash": {"$ref": "#/$defs/hash", "description": "Left out when unknown."}
+        },
+        "additionalProperties": true
+      }
+    }
+  },
+  "additionalProperties": true,
+  "$defs": {
+    "hash": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+  },
+  "examples": [
+    {
+      "schema": "thruput-health-v1",
+      "process_name": "coordinator",
+      "pid": 12,
+      "executable_path": "/usr/bin/coordinator",
+      "last_updated_timestamp": "2026-11-27T22:10:04Z",
+      "status": "ok",
+      "current_block_height": 495613,
+      "role": "coordinator",
+      "build": {"version": "0.1.0", "commit": "2680132a9c4e7b1d5f08e3a64b7c92d1f0a8e5b3"},
+      "protocol_token": "hogp/374df3870e0449e",
+      "network_hash": "ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12cd34ef56ab12",
+      "readiness": "ready",
+      "readiness_detail": "",
+      "positions": [
+        {"name": "decided", "height": 495614, "block_hash": "0f1e2d3c4b5a69788796a5b4c3d2e1f00f1e2d3c4b5a69788796a5b4c3d2e1f0"},
+        {"name": "committed", "height": 495613, "block_hash": "1a2b3c4d5e6f70811a2b3c4d5e6f70811a2b3c4d5e6f70811a2b3c4d5e6f7081"}
+      ]
+    }
+  ]
+}

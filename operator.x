@@ -26,7 +26,10 @@ enum OperatorReadiness {
 struct OperatorPosition {
   OperatorText name;
   hyper height;              // >= 0
-  OperatorHash* block_hash;  // the block at that height, when known
+  // The block at that height, when known.  This is the same hash as the one
+  // derived from the ConsensusValue at that height, so values compare across
+  // sources.
+  OperatorHash* block_hash;
 };
 
 struct OperatorStatus {
