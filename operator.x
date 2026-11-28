@@ -12,7 +12,7 @@ typedef string OperatorDetail<256>;
 enum OperatorReadiness {
   OPERATOR_STARTING  = 0,  // not yet able to serve its role
   OPERATOR_READY     = 1,
-  OPERATOR_NOT_READY = 2   // was ready and is not (see detail); unused by coordinators in v2
+  OPERATOR_NOT_READY = 2   // was ready and is not (see detail); unused by coordinators in Operator1
 };
 
 // A height this process reports.  Names are lowercase snake_case ASCII.

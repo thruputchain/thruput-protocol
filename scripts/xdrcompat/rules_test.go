@@ -402,6 +402,14 @@ func TestConstantCycleTerminates(t *testing.T) {
 // An annotation whose message or title is not escaped is silently mangled or
 // truncated by the runner, so a finding can appear on the pull request with
 // the wrong text. Newlines end the command, and ':' and ',' end a property.
+func TestAnnotationAnchorsToTheFirstOfSeveralOrigins(t *testing.T) {
+	var out strings.Builder
+	emitAnnotations(&out, []Finding{{Rule: "R8", Subject: "s", Detail: "d", Remedy: "r", HeadOrigin: "a.x, b.x"}})
+	if !strings.HasPrefix(out.String(), "::warning file=a.x,title=") {
+		t.Fatalf("want the first path as file=: %s", out.String())
+	}
+}
+
 func TestAnnotationsEscapeAndAnchorToSource(t *testing.T) {
 	var out strings.Builder
 	emitAnnotations(&out, []Finding{

@@ -183,6 +183,9 @@ func emitAnnotations(w io.Writer, findings []Finding) {
 		if file == "" {
 			file = f.BaseOrigin
 		}
+		// An origin may list several paths ("a.x, b.x"); anchor to the first.
+		file, _, _ = strings.Cut(file, ",")
+		file = strings.TrimSpace(file)
 		props := fmt.Sprintf("title=%s",
 			escapeCommandProperty.Replace(f.Rule+" "+f.Subject))
 		if file != "" {
