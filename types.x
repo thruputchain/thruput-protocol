@@ -19,11 +19,11 @@ typedef unsigned int Protocol; // #[rust(newtype)]
 
 /// uint64_t, Unix time as nanoseconds elapsed since
 /// January 1, 1970 UTC
-typedef unsigned hyper TimePoint; // #[rust(newtype)]
+typedef unsigned hyper TimePoint; // #[rust(newtype)] #[rust(no_debug)]
 
 /// uint64_t, a length of time in nanoseconds: the difference between
 /// two TimePoints, in the unit of TimePoint.
-typedef unsigned hyper TimeSpan; // #[rust(newtype)]
+typedef unsigned hyper TimeSpan; // #[rust(newtype)] #[rust(no_debug)]
 
 /// Typedef representing a length of memory in bytes, within
 /// a contract's memory.  This is primarily used as an argument to syscalls,
