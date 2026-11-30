@@ -1,0 +1,5 @@
+# Files whose xdrcompat findings block CI. Read from the base and head revisions (gated files are the union).
+#   gate <file.x>                               (its enums are closed: an added case is a finding)
+#   retired <program-number> <version-number>   (an interface version removed on purpose;
+#                                                number is hex 0x... or decimal)
+gate operator.x

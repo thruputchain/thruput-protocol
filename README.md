@@ -15,6 +15,10 @@ XDR protocol files and other common definitions that must be shared between lang
   against the base revision.
 - `syscalls.md`: conventions that hold across all syscalls. The generator puts
   them at the head of `syscalls_generated.md`.
+- `docs/rpc-conventions.md`: the rule for RPC programs: the program-number
+  registry, versioning, client negotiation, and the gate. `rpc-gate.txt` lists
+  the gated programs.
+- `schemas/health-v1.json`: JSON Schema for the HTTP `/health` response.
 
 ## Usage
 
@@ -33,5 +37,7 @@ fails if that changes anything; CI runs it.
 
 CI also compiles the `.x` files with goxdr, lints `syscalls.yaml`, and runs
 `scripts/xdrcompat`, which compares a change with its base and comments on the
-pull request with any wire-compatibility violation. That check is advisory; see
-`scripts/xdrcompat/README.md` for its rules.
+pull request with any wire-compatibility violation. That check is advisory,
+except for the programs listed in `rpc-gate.txt`: a finding in a gated file
+blocks CI. See `scripts/xdrcompat/README.md` for its rules and
+`docs/rpc-conventions.md` for the gate.
