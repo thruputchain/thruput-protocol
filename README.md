@@ -18,6 +18,9 @@ XDR protocol files and other common definitions that must be shared between lang
 - `docs/rpc-conventions.md`: the rule for RPC programs: the program-number
   registry, versioning, client negotiation, and the gate. `rpc-gate.txt` lists
   the gated programs.
+- `docs/outbound-queue.md`: what a block header commits to about its
+  transactions' output, and the outbound queue, the part of it with a short
+  proof.
 - `schemas/health-v1.json`: JSON Schema for the HTTP `/health` response.
 
 ## Usage

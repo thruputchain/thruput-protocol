@@ -198,7 +198,7 @@ case kConfigParamMaxReturnBufferLen:
   ///
   /// Checked where the Return syscall writes a buffer, which is the only
   /// place one is built. A root frame's buffer is committed to by the events
-  /// root, so what a chain states here it stores and serves for every
+  /// hash, so what a chain states here it stores and serves for every
   /// transaction; together with the event bounds it is what keeps a
   /// `TxEventLog` inside the RPC transport message limit.
   ///

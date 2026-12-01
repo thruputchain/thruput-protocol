@@ -59,8 +59,10 @@ def validate(spec: Dict[str, Any]) -> List[str]:
             issues.append(f"{name}: since_minor {since} is earlier than that "
                           f"of a lower-numbered syscall ({previous})")
         previous = max(previous, since)
-        if not isinstance(syscall.get("experimental", False), bool):
-            issues.append(f"{name}: experimental must be a boolean")
+        # special_purpose only steers documentation, so compare() ignores it.
+        for flag in ("experimental", "special_purpose"):
+            if not isinstance(syscall.get(flag, False), bool):
+                issues.append(f"{name}: {flag} must be a boolean")
     return issues
 
 

@@ -1,4 +1,5 @@
 // clang-format off
+%#include "outbound_queue.hh"
 %#include "parallel.hh"
 %#include "transaction.hh"
 %#include "types.hh"
@@ -60,8 +61,21 @@ struct ProposalHeader {
   /// The hash of the storage contents after this block is applied.
   StorageShortHash storage_hash;
 
-  /// The Merkle root hash of the events.
+  /// The hash of what the block's transactions produced: results, root
+  /// outputs, gas, events and outbound messages. A set hash, not a Merkle
+  /// root; see [`EventsHash`].
   EventsHash events_hash;
+
+  /// The outbound queue as of the end of this block: every message inserted
+  /// in this block and in all the blocks before it. Equal to the parent
+  /// block's when this block inserts none, and empty before the first
+  /// message, when its `length` is 0 and its `root` is `sha256("")`.
+  ///
+  /// The block's messages join the queue in the order of the
+  /// [`TransactionHash`] of the transaction that inserted them, compared as
+  /// bytes, and within one transaction in the order of its
+  /// `TxEventLog::outbound_messages`.
+  OutboundQueueState outbound_queue;
 };
 
 } // namespace hogd

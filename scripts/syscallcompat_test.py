@@ -60,10 +60,12 @@ class Validate(unittest.TestCase):
         s["syscalls"][1]["since_minor"] = 0
         self.assertIn("earlier than", syscallcompat.validate(s)[0])
 
-    def test_experimental_type(self):
-        s = spec()
-        s["syscalls"][0]["experimental"] = "yes"
-        self.assertIn("boolean", syscallcompat.validate(s)[0])
+    def test_flag_types(self):
+        for flag in ("experimental", "special_purpose"):
+            s = spec()
+            s["syscalls"][0][flag] = "yes"
+            self.assertIn(f"{flag} must be a boolean",
+                          syscallcompat.validate(s)[0])
 
 
 class Compare(unittest.TestCase):
@@ -81,6 +83,12 @@ class Compare(unittest.TestCase):
         head["syscalls"][1]["outputs"] = []
         head["syscalls"][1]["returns"] = True
         self.check(head)
+
+    def test_special_purpose_is_documentation(self):
+        head = spec()
+        head["syscalls"][0]["special_purpose"] = True
+        self.check(head)
+        self.check(spec(), base=head)
 
     def test_add(self):
         self.check(added(spec()))
