@@ -94,13 +94,9 @@ type_mappings:
 # syscall. It changes only on a major bump. experimental (default false) is
 # described with syscall_api_version above.
 #
-# special_purpose (default false) marks a syscall that exists for one narrow
-# use and is the wrong tool for anything else, however much it resembles a
-# general-purpose one. It changes nothing a guest can observe, so it is not
-# part of the version. It is an instruction to whatever presents the syscalls
-# to contract authors: the generated reference lists these apart from the
-# rest, under a warning, and an SDK should keep them out of the interface a
-# contract gets by default, so that using one is a deliberate act.
+# special_purpose (default false) marks a syscall with one narrow use. It is
+# documentation only: the generated reference lists these apart from the
+# rest, and an SDK should keep them out of its default interface.
 #
 # All contracts can return a SyscallErrorCode::kSyscallErrorCodeFault if
 # any of the pointers passed to them are out of contract memory bounds.
@@ -1105,31 +1101,13 @@ syscalls:
     since_minor: 3
     experimental: true
     description: >
-      Appends a message to one of the chain's outbound queues: the messages
-      this chain sends to consumers that verify it as a light client, such
-      as a bridge contract on another chain. This is not a way to emit an
-      event. Software that follows this chain reads events, and LogEvent is
-      the syscall for those. Insert a message only when something that does
-      not follow this chain must be able to check, from a block header, that
-      this contract sent it.
-
-      queue names the queue: 256 bits, by convention the chain id of the
-      destination the message is for. The chain does not interpret it, and
-      the first message inserted under an id creates that queue.
-
-      A queue is an append-only sequence shared by every contract. The
-      message is recorded with the current contract's address as its sender,
-      and takes the next position in its queue when the block closes, so its
-      position is not available to the transaction that inserts it. Each
-      block header commits to every queue with a Merkle root, against which
-      any one message has a short proof.
-
-      As with a storage write, an insert made in a frame that aborts is
-      discarded with that frame.
+      Appends a message to the outbound queue named by queue (by convention
+      the destination's chain id), for consumers that verify this chain as a
+      light client. Not for events: use LogEvent. The message is recorded
+      with the current contract as its sender and gets its position in the
+      queue when the block closes. Discarded if the frame aborts.
     errors:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >
           The message is longer than kMaxOutboundMessageLen, or the
-          transaction has already inserted as many messages as one may:
-          kMaxOutboundMessagesPerTransaction, or
-          kConfigParamMaxOutboundMessagesPerBlock if that is lower.
+          transaction has inserted too many messages.

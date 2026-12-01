@@ -223,9 +223,7 @@ def format_errors(syscall: Dict[str, Any]) -> List[str]:
     return error_lines
 
 
-# Syscalls marked special_purpose in syscalls.yaml are kept out of the main
-# list so that an author looking for a general-purpose syscall does not land
-# on one. This is the wording both outputs put in front of them.
+# Wording for syscalls marked special_purpose in syscalls.yaml.
 SPECIAL_PURPOSE_HEADING = "Special-purpose syscalls"
 SPECIAL_PURPOSE_INTRO = (
     "Each syscall below exists for one narrow use, stated in its description. "
@@ -299,8 +297,7 @@ def generate_markdown(yaml_data: Dict[str, Any], output_path: Path) -> List[str]
             else:
                 seen[value] = syscall.get('name')
     
-    # General-purpose syscalls first, in number order; the special-purpose
-    # ones follow under their own heading.
+    # Special-purpose syscalls go last, under their own heading.
     special = [s for s in syscalls_sorted if s.get('special_purpose', False)]
     general = [s for s in syscalls_sorted if not s.get('special_purpose', False)]
 
@@ -385,8 +382,6 @@ def generate_rust_docs_json(yaml_data: Dict[str, Any], output_path: Path) -> Dic
         # Format description lines
         desc_lines = format_description(description) if description else []
         if syscall.get('special_purpose', False):
-            # The notice leads, so it is the summary line of the Rust doc
-            # comment. The shape of an entry does not change.
             desc_lines = [SPECIAL_PURPOSE_NOTICE] + desc_lines
         
         # Format error information

@@ -64,11 +64,7 @@ struct ProposalHeader {
   /// The Merkle root hash of the events.
   EventsHash events_hash;
 
-  /// The outbound queues as of the end of this block: every queue that has
-  /// held a message, with every message inserted in this block and in all
-  /// the blocks before it. Equal to the parent block's when this block
-  /// inserts none. Before the first message its `count` is 0 and its `root`
-  /// is `sha256("")`. See outbound_queue.x.
+  /// The outbound queues after this block. See outbound_queue.x.
   OutboundQueueSet outbound_queues;
 };
 
