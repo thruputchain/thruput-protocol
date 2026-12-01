@@ -223,19 +223,6 @@ def format_errors(syscall: Dict[str, Any]) -> List[str]:
     return error_lines
 
 
-# Wording for syscalls marked special_purpose in syscalls.yaml.
-SPECIAL_PURPOSE_HEADING = "Special-purpose syscalls"
-SPECIAL_PURPOSE_INTRO = (
-    "Each syscall below exists for one narrow use, stated in its description. "
-    "None is an alternative to a syscall above, however similar it looks, and "
-    "a contract without that exact use should not call it."
-)
-SPECIAL_PURPOSE_NOTICE = (
-    "Special-purpose: for the one use described here, and the wrong tool for "
-    "anything else."
-)
-
-
 def validate_syscall(syscall: Dict[str, Any], number: int) -> List[str]:
     """Validate a syscall and return list of missing fields."""
     issues = []
@@ -297,24 +284,13 @@ def generate_markdown(yaml_data: Dict[str, Any], output_path: Path) -> List[str]
             else:
                 seen[value] = syscall.get('name')
     
-    # Special-purpose syscalls go last, under their own heading.
-    special = [s for s in syscalls_sorted if s.get('special_purpose', False)]
-    general = [s for s in syscalls_sorted if not s.get('special_purpose', False)]
-
-    for syscall in general + special:
+    for syscall in syscalls_sorted:
         number = syscall.get('number', -1)
         name = syscall.get('name', f'<unnamed syscall {number}>')
         
         # Validate
         issues = validate_syscall(syscall, number)
         validation_issues.extend(issues)
-
-        if special and syscall is special[0]:
-            lines.append(f"# {SPECIAL_PURPOSE_HEADING}")
-            lines.append("")
-            lines.append(SPECIAL_PURPOSE_INTRO)
-            lines.append("")
-            lines.append("")
         
         # Generate documentation
         lines.append(f"# {name}")
@@ -324,9 +300,6 @@ def generate_markdown(yaml_data: Dict[str, Any], output_path: Path) -> List[str]
             if syscall.get('experimental', False):
                 since += " Experimental: may change or be removed."
             lines.append(since)
-            lines.append("")
-        if syscall.get('special_purpose', False):
-            lines.append(SPECIAL_PURPOSE_NOTICE)
             lines.append("")
         signature = format_signature(syscall, yaml_data)
         # Handle both single-line and multi-line signatures
@@ -381,8 +354,6 @@ def generate_rust_docs_json(yaml_data: Dict[str, Any], output_path: Path) -> Dic
         
         # Format description lines
         desc_lines = format_description(description) if description else []
-        if syscall.get('special_purpose', False):
-            desc_lines = [SPECIAL_PURPOSE_NOTICE] + desc_lines
         
         # Format error information
         error_docs = []

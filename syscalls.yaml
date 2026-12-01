@@ -94,10 +94,6 @@ type_mappings:
 # syscall. It changes only on a major bump. experimental (default false) is
 # described with syscall_api_version above.
 #
-# special_purpose (default false) marks a syscall with one narrow use. It is
-# documentation only: the generated reference lists these apart from the
-# rest, and an SDK should keep them out of its default interface.
-#
 # All contracts can return a SyscallErrorCode::kSyscallErrorCodeFault if
 # any of the pointers passed to them are out of contract memory bounds.
 #
@@ -1090,7 +1086,6 @@ syscalls:
         description: >
           The divisor is zero.
   - name: "OutboundQueueInsert"
-    special_purpose: true
     inputs:
       - name: "queue"
         typename: "OutboundQueueId"
