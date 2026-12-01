@@ -339,9 +339,9 @@ case kConfigParamMaxSyscallApiMinor:
   unsigned int max_syscall_api_minor;
 
 case kConfigParamMaxOutboundMessagesPerBlock:
-  /// Outbound messages one block's transactions may insert, over all queues.
-  /// A proposer leaves out a transaction that would exceed it; a block over
-  /// it is invalid. 0 disables `OutboundQueueInsert`. 1024 if not stated.
+  /// Outbound messages one block's transactions may insert. A proposer
+  /// leaves out a transaction that would exceed it; a block over it is
+  /// invalid. 0 disables `OutboundQueueInsert`. 1024 if not stated.
   unsigned int max_outbound_messages_per_block;
 };
 

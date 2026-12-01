@@ -1,60 +1,41 @@
 // clang-format off
+%#include "transaction.hh"
 %#include "types.hh"
 
 namespace hogd {
 // clang-format on
 
-// Outbound queues: messages for consumers that verify this chain as a light
-// client, one queue per destination. Not the event system (event.x).
+// Outbound messages: for consumers that verify this chain as a light client.
+// Not the event system (event.x).
 //
-// A block's messages join their queues when it closes, ordered by the
-// inserting transaction's TransactionHash, then by insertion order. Queues
-// created in the same block are ordered by id.
+// A block's messages, sorted by XDR encoding, are the leaves of an RFC 6962
+// Merkle tree (SHA-256). Its root is the block's `outbound_hash`.
 
 /// Max payload bytes of one outbound message.
 const kMaxOutboundMessageLen = 256; // #[rust(const=u32)]
 
-/// Max outbound messages one transaction may insert, over all queues.
+/// Max outbound messages one transaction may insert.
 const kMaxOutboundMessagesPerTransaction = 64; // #[rust(const=u32)]
 
-/// Names a queue; by convention the destination's chain id, big-endian.
+/// Names a destination; by convention its chain id, big-endian.
 typedef opaque OutboundQueueId[32]; // #[rust(newtype)]
 
 typedef opaque OutboundMessagePayload<kMaxOutboundMessageLen>; // #[rust(newtype)]
 
-/// One queue entry. Its leaf hash is sha256(0x00 || XDR(OutboundMessage)).
+/// One outbound message. `tx_hash` and `index` make it unique, so a consumer
+/// can deduplicate by its hash.
 struct OutboundMessage {
-  ExtensionPoint ext;
   OutboundQueueId queue;
-  /// Position in the queue, from 0. Assigned when the block closes.
-  unsigned hyper sequence;
+  /// The transaction that inserted it.
+  TransactionHash tx_hash;
+  /// Its position among that transaction's inserts, from 0.
+  unsigned int index;
   /// The contract that called OutboundQueueInsert.
   ContractAddress sender;
   OutboundMessagePayload payload;
 };
 
-/// RFC 6962 Merkle tree hash (SHA-256) over a queue's messages, in sequence
-/// order.
-typedef SHA256Hash OutboundQueueRoot; // #[rust(newtype)]
-
-/// One queue as of the end of a block. Its leaf hash is
-/// sha256(0x00 || XDR(OutboundQueueState)).
-struct OutboundQueueState {
-  ExtensionPoint ext;
-  OutboundQueueId id;
-  /// Messages inserted so far; never 0.
-  unsigned hyper length;
-  OutboundQueueRoot root;
-};
-
-/// RFC 6962 Merkle tree hash over every queue's state, in order of creation.
-typedef SHA256Hash OutboundQueueSetRoot; // #[rust(newtype)]
-
-/// Every outbound queue as of the end of a block.
-struct OutboundQueueSet {
-  /// Number of queues.
-  unsigned hyper count;
-  OutboundQueueSetRoot root;
-};
+/// Merkle root of a block's outbound messages; sha256("") when it has none.
+typedef SHA256Hash OutboundHash; // #[rust(newtype)]
 
 } // namespace hogd

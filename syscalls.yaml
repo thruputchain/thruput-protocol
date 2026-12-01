@@ -1096,11 +1096,11 @@ syscalls:
     since_minor: 3
     experimental: true
     description: >
-      Appends a message to the outbound queue named by queue (by convention
-      the destination's chain id), for consumers that verify this chain as a
-      light client. Not for events: use LogEvent. The message is recorded
-      with the current contract as its sender and gets its position in the
-      queue when the block closes. Discarded if the frame aborts.
+      Adds a message to the block's outbound messages, addressed to queue
+      (by convention the destination's chain id), for consumers that verify
+      this chain as a light client. Not for events: use LogEvent. The
+      message is recorded with the current contract as its sender. Discarded
+      if the frame aborts.
     errors:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >

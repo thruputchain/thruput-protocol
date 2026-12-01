@@ -64,8 +64,8 @@ struct ProposalHeader {
   /// The Merkle root hash of the events.
   EventsHash events_hash;
 
-  /// The outbound queues after this block. See outbound_queue.x.
-  OutboundQueueSet outbound_queues;
+  /// The Merkle root hash of the block's outbound messages.
+  OutboundHash outbound_hash;
 };
 
 } // namespace hogd
