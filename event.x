@@ -4,7 +4,6 @@
 %#include "exec_result.hh"
 %#include "sc_val.hh"
 %#include "transaction.hh"
-%#include "outbound_queue.hh"
 
 namespace hogd {
 // clang-format on
@@ -71,22 +70,12 @@ struct TxEmittedEvent {
 /// contracts. On an out-of-gas fault it is the transaction's gas limit. It
 /// is part of the leaf, so the events root commits to it and every
 /// validator's re-execution must reproduce it.
-///
-/// `outbound_messages` are the messages the transaction inserted into
-/// outbound queues (outbound_queue.x), in the order it inserted them. Like
-/// `events`, they hold only what committed: a message from a frame that
-/// reverted or faulted, or from a frame invoked by one, is dropped with that
-/// frame's storage writes, so the list is empty unless `exec_result` is
-/// `ExecResultOK`. They are part of the leaf, so the events root commits to
-/// which transaction inserted which message. The block's `outbound_queues`
-/// commits to the messages themselves, with a short proof for each.
 struct TxEventLog {
   TransactionHash tx_hash; // sha256(Transaction)
   ExecResult exec_result;
   InvocationFrameOutput root_output;
   GasAmount gas_consumed;
   TxEmittedEvent events<kMaxEventsPerTransaction>;
-  TxOutboundMessage outbound_messages<kMaxOutboundMessagesPerTransaction>;
 };
 
 /// Complete identification of a unique event within the blockchain.

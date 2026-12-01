@@ -6,9 +6,8 @@ checks this chain's headers. There is one queue per destination, and every
 block header commits to all of them so that any one message has a short
 proof.
 
-This note is the specification. The types are in `outbound_queue.x`,
-`event.x` and `header.x`; the syscall is `OutboundQueueInsert` in
-`syscalls.yaml`.
+This note is the specification. The types are in `outbound_queue.x` and
+`header.x`; the syscall is `OutboundQueueInsert` in `syscalls.yaml`.
 
 Outbound queues are not the event system. An event tells software that
 follows this chain what happened. A message in an outbound queue is for a
@@ -53,16 +52,13 @@ inserted it.
   consume from one, and an insert conflicts with nothing, so transactions
   that insert, into the same queue or different ones, still run in parallel.
 
-A transaction's committed messages are its `TxEventLog::outbound_messages`, in
-the order it inserted them.
-
 ## 3. Closing a block
 
 When a block closes, its messages join their queues, after those of every
 earlier block. Within one queue the block's messages are ordered
 
 1. by the `TransactionHash` of the inserting transaction, compared as bytes;
-2. within one transaction, by position in `TxEventLog::outbound_messages`.
+2. within one transaction, in the order it inserted them.
 
 A queue that receives its first message in this block is created by it.
 Queues are kept in the order they were created; the queues one block creates
@@ -70,11 +66,11 @@ take their places after all earlier queues, in ascending order of id,
 compared as bytes. A queue's place in that order is its index, counting
 from 0, and never changes.
 
-All of this is a function of the block's event logs and the parent block's
-queues. Whatever computes it does not need the order in which the block's
-transactions executed, and a transaction's messages to one queue stay in the
-order it inserted them. The order of two transactions' messages within a
-block carries no meaning.
+All of this is a function of the inserts the block's transactions committed
+and the parent block's queues. Whatever computes it does not need the order
+in which the block's transactions executed, and a transaction's messages to
+one queue stay in the order it inserted them. The order of two transactions'
+messages within a block carries no meaning.
 
 ## 4. The commitment
 

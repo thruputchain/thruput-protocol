@@ -37,18 +37,6 @@ typedef opaque OutboundQueueId[32]; // #[rust(newtype)]
 /// interpret them.
 typedef opaque OutboundMessagePayload<kMaxOutboundMessageLen>; // #[rust(newtype)]
 
-/// An outbound message as the transaction that inserted it recorded it,
-/// before the block closes and gives it a place in its queue.
-struct TxOutboundMessage {
-  /// The queue the message was inserted into.
-  OutboundQueueId queue;
-
-  /// The contract whose frame called `OutboundQueueInsert`.
-  ContractAddress sender;
-
-  OutboundMessagePayload payload;
-};
-
 /// One entry of an outbound queue, and the input of its leaf in the queue's
 /// Merkle tree: the leaf hash is `sha256(0x00 || XDR(OutboundMessage))`.
 ///
