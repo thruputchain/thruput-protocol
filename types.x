@@ -138,20 +138,6 @@ typedef SHA256Hash StorageShortHash; // #[rust(newtype)]
 
 typedef SHA256Hash TxsHash; // #[rust(newtype)]
 
-/// Commitment to what a block's transactions produced: one element per
-/// transaction, given at `TxEventLog` in event.x.
-///
-/// The elements are combined with LtHash16, the multiset hash that
-/// [`StorageLongHash`] holds. Each element is hashed with BLAKE3, its output
-/// extended to 2048 bytes and read as 1024 little-endian 16-bit integers; the
-/// block's elements are added component by component, modulo 2^16. This hash
-/// is the SHA-256 of the sum, written as 2048 bytes the same way. A block
-/// with no transactions hashes 2048 zero bytes.
-///
-/// The sum does not depend on the order of the elements, so a node computes
-/// it without ordering a block's transactions or holding them together. The
-/// price is that it is not a Merkle root: there is no proof that one element
-/// is present that is shorter than the block's elements themselves.
 typedef SHA256Hash EventsHash; // #[rust(newtype)]
 
 /// Hash of proposal header

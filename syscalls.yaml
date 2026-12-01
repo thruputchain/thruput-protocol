@@ -711,10 +711,8 @@ syscalls:
       prepended to the data: topic0 || topic1 || topic2 || data. The num_topics
       field indicates how many leading 32-byte chunks are topics, enabling
       downstream indexers to efficiently filter events. Events are stored
-      in the transaction's event log. A block header commits to its event
-      logs only as a whole: an indexer holding all of them can check them
-      against the header, but no proof of a single event is shorter than
-      that.
+      in the transaction's event log and accumulated into a per-block
+      merkle-patricia trie.
     errors:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >
@@ -1098,6 +1096,8 @@ syscalls:
   - name: "OutboundQueueInsert"
     special_purpose: true
     inputs:
+      - name: "queue"
+        typename: "OutboundQueueId"
       - name: "message"
         span_argument: true
     outputs:
@@ -1105,20 +1105,24 @@ syscalls:
     since_minor: 3
     experimental: true
     description: >
-      Appends a message to the chain's outbound queue: the messages this
-      chain sends to consumers that verify it as a light client, such as a
-      bridge contract on another chain. This is not a way to emit an event.
-      Software that follows this chain reads events, and LogEvent is the
-      syscall for those. Insert a message only when something that does not
-      follow this chain must be able to check, from a block header, that
+      Appends a message to one of the chain's outbound queues: the messages
+      this chain sends to consumers that verify it as a light client, such
+      as a bridge contract on another chain. This is not a way to emit an
+      event. Software that follows this chain reads events, and LogEvent is
+      the syscall for those. Insert a message only when something that does
+      not follow this chain must be able to check, from a block header, that
       this contract sent it.
 
-      The queue is a single append-only sequence shared by every contract.
-      The message is recorded with the current contract's address as its
-      sender, and takes the next position in the queue when the block
-      closes, so its position is not available to the transaction that
-      inserts it. Each block header commits to the whole queue with a Merkle
-      root, against which any one message has a short proof.
+      queue names the queue: 256 bits, by convention the chain id of the
+      destination the message is for. The chain does not interpret it, and
+      the first message inserted under an id creates that queue.
+
+      A queue is an append-only sequence shared by every contract. The
+      message is recorded with the current contract's address as its sender,
+      and takes the next position in its queue when the block closes, so its
+      position is not available to the transaction that inserts it. Each
+      block header commits to every queue with a Merkle root, against which
+      any one message has a short proof.
 
       As with a storage write, an insert made in a frame that aborts is
       discarded with that frame.

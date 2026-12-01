@@ -619,6 +619,7 @@ struct SyscallU128MulDivRemTrace {
 };
 
 struct SyscallOutboundQueueInsertInputs {
+  OutboundQueueId queue;
   opaque message<>;
 };
 

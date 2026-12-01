@@ -42,30 +42,20 @@ struct TxEmittedEvent {
   opaque serialized_event<kMaxEventLength>;
 };
 
-/// What one transaction produced: its result, its root frame's output, the
-/// gas it consumed, the events it emitted and the outbound messages it
-/// inserted.
+/// Event log for a single transaction, stored in the merkle-patricia trie.
+/// The trie leaf is encoded canonically as follows:
 ///
-/// A block's `events_hash` ([`EventsHash`]) commits to one of these per
-/// transaction. The element a transaction contributes to that hash is
-///
-/// ```text
-/// XDR(TxEventLog) || XDR(NondeterministicProposalData)
-/// ```
+/// - key: the leading TransactionHash from XDR(TxEventLog);
+/// - value: the remainder of XDR(TxEventLog), followed by
+///   XDR(NondeterministicProposalData).
 ///
 /// The appended proposal data binds the nondeterministic inputs used during
-/// execution to the hash. Signature-wrapper bytes are deliberately not
+/// execution to the events root. Signature-wrapper bytes are deliberately not
 /// included: TransactionHash identifies the inner Transaction independently
 /// of its signatures, so validators with different valid wrappers compute the
-/// same hash.
+/// same root.
 ///
-/// The hash commits to the block's elements as a set and gives no short
-/// proof of any one of them: showing that a transaction, or one of its
-/// events, is in a block takes every element of the block. The outbound
-/// messages are the exception, because the block's `outbound_queue` commits
-/// to them a second time, in a Merkle tree (outbound_queue.x).
-///
-/// `tx_hash` is the identity of the transaction the submitter signed, not of
+/// That key is the identity of the transaction the submitter signed, not of
 /// the [`ProposedTransaction`] the proposer assembled from it, so a
 /// submitter can compute it before submission and use it to find its own
 /// events. See [`TransactionHash`].
@@ -79,14 +69,17 @@ struct TxEmittedEvent {
 /// `gas_consumed` is the gas the whole transaction consumed: the root frame,
 /// every frame it invoked, and the pre-execution validation of attached
 /// contracts. On an out-of-gas fault it is the transaction's gas limit. It
-/// is part of the element, so the events hash commits to it and every
+/// is part of the leaf, so the events root commits to it and every
 /// validator's re-execution must reproduce it.
 ///
-/// `events` and `outbound_messages` are each in the order the transaction
-/// produced them. Both hold only what committed: an event or message from a
-/// frame that reverted or faulted, or from a frame invoked by one, is
-/// dropped with that frame's storage writes, so both are empty unless
-/// `exec_result` is `ExecResultOK`.
+/// `outbound_messages` are the messages the transaction inserted into
+/// outbound queues (outbound_queue.x), in the order it inserted them. Like
+/// `events`, they hold only what committed: a message from a frame that
+/// reverted or faulted, or from a frame invoked by one, is dropped with that
+/// frame's storage writes, so the list is empty unless `exec_result` is
+/// `ExecResultOK`. They are part of the leaf, so the events root commits to
+/// which transaction inserted which message. The block's `outbound_queues`
+/// commits to the messages themselves, with a short proof for each.
 struct TxEventLog {
   TransactionHash tx_hash; // sha256(Transaction)
   ExecResult exec_result;
