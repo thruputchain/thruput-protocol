@@ -30,7 +30,8 @@ enum ConfigParamID {
   kConfigParamMaxRv32ArtifactVersion = 15,
   kConfigParamMaxSubtransactionOutputBytes = 16,
   kConfigParamMinSyscallApiMinor = 17,
-  kConfigParamMaxSyscallApiMinor = 18
+  kConfigParamMaxSyscallApiMinor = 18,
+  kConfigParamMaxOutboundMessagesPerBlock = 19
 };
 
 /// One configuration parameter and the value in force for it.
@@ -336,6 +337,30 @@ case kConfigParamMaxSyscallApiMinor:
   /// parameter. The node rejects a genesis above the newest minor its build
   /// implements.
   unsigned int max_syscall_api_minor;
+
+case kConfigParamMaxOutboundMessagesPerBlock:
+  /// Outbound messages the transactions of one block may insert, over all
+  /// outbound queues (outbound_queue.x). 1024 is the value in force for a
+  /// configuration that does not state one.
+  ///
+  /// A block's messages take their places when the block closes, in an order
+  /// that does not exist until then, and are hashed into their queues' Merkle
+  /// trees one after another. That work cannot be spread over the block's
+  /// execution as the rest of it is, so this is what bounds it.
+  ///
+  /// It limits the block, not a transaction, so execution alone cannot
+  /// enforce it: which of two concurrent transactions is the one past the
+  /// limit depends on the order they commit. A proposer leaves a transaction
+  /// whose inserts would take the block past the limit out of the block, as
+  /// it leaves out one that loses a lock conflict. The transaction is not
+  /// failed and may be included in a later block. A proposed block whose
+  /// transactions insert more than the limit is invalid.
+  ///
+  /// No transaction can insert more than a block may hold, so
+  /// `OutboundQueueInsert` fails once a transaction has inserted this many,
+  /// as it does at `kMaxOutboundMessagesPerTransaction`. A chain that states
+  /// 0 offers no outbound queues: every insert fails.
+  unsigned int max_outbound_messages_per_block;
 };
 
 /// The parameters a chain states, as a list rather than fixed fields. A new

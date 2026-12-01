@@ -39,8 +39,8 @@ inserted it.
   its `sender`. The chain supplies it, so a consumer can rely on it.
 - `message` is at most `kMaxOutboundMessageLen` bytes, and a transaction
   inserts at most `kMaxOutboundMessagesPerTransaction` messages over all
-  queues. The syscall returns `kSyscallErrorCodeInvalidSyscallInput` past
-  either bound.
+  queues, or `kConfigParamMaxOutboundMessagesPerBlock` if that is lower. The
+  syscall returns `kSyscallErrorCodeInvalidSyscallInput` past either bound.
 - An insert commits or is discarded with the storage writes of the frame that
   made it. A message from a frame that reverts or faults, or from a frame
   invoked by one, never reaches a queue, so only a transaction whose result
@@ -48,8 +48,9 @@ inserted it.
 - A message's sequence is assigned when the block closes. The syscall returns
   nothing, and the inserting transaction cannot learn the sequence.
 - Nothing on chain reads a queue. There is no syscall to peek at one or
-  consume from one, and an insert conflicts with nothing, so transactions
-  that insert, into the same queue or different ones, still run in parallel.
+  consume from one. An insert takes no lock and never conflicts with another
+  insert, into the same queue or a different one, so transactions that insert
+  still run in parallel. The one thing they contend for is the block's limit.
 
 ## 3. Closing a block
 
@@ -64,6 +65,15 @@ Queues are kept in the order they were created; the queues one block creates
 take their places after all earlier queues, in ascending order of id,
 compared as bytes. A queue's place in that order is its index, counting
 from 0, and never changes.
+
+A block's transactions insert at most
+`kConfigParamMaxOutboundMessagesPerBlock` messages between them, over all
+queues. Giving messages their places is work done at the close, one message
+after another, and the limit is what bounds it. No transaction is failed for
+it: a proposer leaves out of the block a transaction whose inserts would take
+the block past the limit, as it leaves out one that loses a lock conflict,
+and the transaction may be included in a later block. A proposed block over
+the limit is invalid.
 
 All of this is a function of the inserts the block's transactions committed
 and the parent block's queues. Whatever computes it does not need the order
@@ -136,10 +146,12 @@ is a deliberate act.
   it is, a write that every future header carries, and well above an event.
   The first message to a new id costs more still: it adds a queue that every
   node keeps for good.
-- The bounds are small: `kMaxOutboundMessageLen` bytes and
-  `kMaxOutboundMessagesPerTransaction` messages. A sender with more to say
-  inserts a hash of it and delivers the rest out of band.
-- It is `experimental`, so a chain may decline to offer it.
+- The bounds are small: `kMaxOutboundMessageLen` bytes,
+  `kMaxOutboundMessagesPerTransaction` messages a transaction and
+  `kConfigParamMaxOutboundMessagesPerBlock` a block. A sender with more to
+  say inserts a hash of it and delivers the rest out of band.
+- It is `experimental`, and a chain that states a block limit of 0 does not
+  offer it at all.
 
 ## 6. Test vectors
 

@@ -16,7 +16,8 @@ namespace hogd {
 /// `OutboundQueueInsert` rejects a longer one.
 const kMaxOutboundMessageLen = 256; // #[rust(const=u32)]
 
-/// Most outbound messages one transaction may insert, over all queues.
+/// Most outbound messages one transaction may insert, over all queues. A
+/// block is bounded as well, by `kConfigParamMaxOutboundMessagesPerBlock`.
 const kMaxOutboundMessagesPerTransaction = 64; // #[rust(const=u32)]
 
 /// Names one outbound queue: 256 bits, by convention the chain id of the

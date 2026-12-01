@@ -1130,5 +1130,6 @@ syscalls:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >
           The message is longer than kMaxOutboundMessageLen, or the
-          transaction has already inserted kMaxOutboundMessagesPerTransaction
-          messages.
+          transaction has already inserted as many messages as one may:
+          kMaxOutboundMessagesPerTransaction, or
+          kConfigParamMaxOutboundMessagesPerBlock if that is lower.
