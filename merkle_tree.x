@@ -17,8 +17,8 @@ typedef SHA256Hash MerkleTreeRoot; // #[rust(newtype)]
 const kMaxMerklePathLen = 64;
 
 /// RFC 6962 audit path for leaf `leaf_index` of a tree of `tree_size` leaves,
-/// checked as in RFC 9162 section 2.1.3.2. The verifier takes the root and
-/// the size from a source it trusts, not from the prover.
+/// checked as in RFC 9162 section 2.1.3.2. Against a trusted root it shows
+/// the leaf is in the tree; it shows where only if the size is trusted too.
 struct MerkleInclusionProof {
   unsigned hyper leaf_index;
   unsigned hyper tree_size;
