@@ -19,11 +19,6 @@ const kMaxOutboundMessageLen = 256; // #[rust(const=u32)]
 /// Most outbound messages one transaction may insert, over all queues.
 const kMaxOutboundMessagesPerTransaction = 64; // #[rust(const=u32)]
 
-/// Most hashes an [`OutboundMessageProof`] or an [`OutboundQueueProof`] may
-/// carry: the depth of a tree of 2^64 leaves, the most a queue's `length` or
-/// the set's `count` can reach.
-const kMaxOutboundProofLen = 64;
-
 /// Names one outbound queue: 256 bits, by convention the chain id of the
 /// destination the queue's messages are for.
 ///
@@ -77,8 +72,7 @@ typedef SHA256Hash OutboundQueueRoot; // #[rust(newtype)]
 /// `sha256(0x00 || XDR(OutboundQueueState))`.
 ///
 /// A queue only grows: a later state has every message of an earlier one at
-/// the same sequence, so a proof against a later state serves for any
-/// earlier message.
+/// the same sequence.
 struct OutboundQueueState {
   ExtensionPoint ext;
 
@@ -110,43 +104,6 @@ struct OutboundQueueSet {
 
   /// The root over those `count` queues.
   OutboundQueueSetRoot root;
-};
-
-/// Shows that `queue` is the state of a queue in the set of `queue_count`
-/// queues.
-///
-/// The verifier takes an [`OutboundQueueSet`] with this `count` from a header
-/// it already trusts; the proof carries no root of its own, and neither field
-/// of that set may come from the prover. `path` is the RFC 6962 audit path
-/// for leaf `index` in a tree of `queue_count` leaves, leaf-most hash first.
-/// docs/outbound-queue.md gives the check.
-///
-/// Does not appear in a block: whoever holds the queues makes one on request.
-struct OutboundQueueProof {
-  OutboundQueueState queue;
-
-  /// The queue's place in the order of creation, counting from 0.
-  unsigned hyper index;
-
-  unsigned hyper queue_count;
-  SHA256Hash path<kMaxOutboundProofLen>;
-};
-
-/// Shows that `message` is in its queue as that queue stood at
-/// `queue_length` messages.
-///
-/// The verifier holds an [`OutboundQueueState`] with this `length` and with
-/// `message.queue` as its `id`, either from an [`OutboundQueueProof`] or
-/// kept from an earlier one. `path` is the RFC 6962 audit path for leaf
-/// `message.sequence` in a tree of `queue_length` leaves, leaf-most hash
-/// first.
-///
-/// Does not appear in a block: whoever holds the queue's messages makes one
-/// on request.
-struct OutboundMessageProof {
-  OutboundMessage message;
-  unsigned hyper queue_length;
-  SHA256Hash path<kMaxOutboundProofLen>;
 };
 
 } // namespace hogd

@@ -20,7 +20,7 @@ XDR protocol files and other common definitions that must be shared between lang
   the gated programs.
 - `docs/outbound-queue.md`: the outbound queues, which carry messages to
   consumers that verify the chain as a light client: how a contract inserts
-  one, what a block header commits to, and how a proof is checked.
+  one and what a block header commits to.
 - `schemas/health-v1.json`: JSON Schema for the HTTP `/health` response.
 
 ## Usage
