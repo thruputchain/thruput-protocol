@@ -23,7 +23,7 @@
 # scripts/syscallcompat.py checks a change to this file against these rules.
 syscall_api_version:
   major: 1
-  minor: 2
+  minor: 3
 # The number of u32 arguments to a syscall.
 # (The riscv32 syscall ABI passes each argument slot in a 32-bit register.
 # The native mock entrypoint in test_ffi keeps u64 slots so it can carry host
@@ -1085,3 +1085,20 @@ syscalls:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >
           The divisor is zero.
+  - name: "OutboundQueueInsert"
+    inputs:
+      - name: "message"
+        span_argument: true
+    outputs:
+    number: 43
+    since_minor: 3
+    experimental: true
+    description: >
+      Adds a message to the current contract's outbound queue, for
+      consumers that verify this chain as a light client. Not for events:
+      use LogEvent. Discarded if the frame aborts.
+    errors:
+      - code: kSyscallErrorCodeInvalidSyscallInput
+        description: >
+          The message is longer than kMaxOutboundMessageLen, or the
+          transaction has inserted too many messages.

@@ -1,6 +1,7 @@
 %#include "types.hh"
 %#include "retrocausal_queue.hh"
 %#include "address_auth.hh"
+%#include "outbound_queue.hh"
 %#include "transaction.hh"
 
 namespace hogd
@@ -13,7 +14,8 @@ enum StorageItemType {
   kItemTypeRetrocausalQueue = 2,
   kItemTypeReplayCacheData = 3,
   kItemTypeAuthData = 4,
-  kItemTypeDeployedContractHash = 5
+  kItemTypeDeployedContractHash = 5,
+  kItemTypeOutboundQueue = 6
 };
 
 /// The largest bytestring the wire format admits, and so the ceiling on
@@ -74,6 +76,12 @@ case kItemTypeDeployedContractHash:
   /// This is the type stored at storage key type `Metadata`.
   /// It cannot be stored at any other storage key.
   DeployedContractHash deployed_contract_hash;
+case kItemTypeOutboundQueue:
+  /// The outbound queue of the current address.
+  ///
+  /// This is the type stored at storage key type `OutboundQueue`.
+  /// It cannot be stored at any other storage key.
+  OutboundQueueData outbound_queue;
 };
 
 // #[doc(hidden)]
@@ -95,6 +103,8 @@ case kItemTypeReplayCacheData:
   void;
 case kItemTypeDeployedContractHash:
   DeployedContractHash deployed_contract_hash;
+case kItemTypeOutboundQueue:
+  void;
 };
 
 /// The types of changes accumulated by a transaction that will be applied to the database
@@ -107,7 +117,8 @@ enum StorageDeltaType {
   kDeltaTypeNonnegativeIntAdd = 5,
   kDeltaTypeAuthDataChange = 6,
   kDeltaTypeDeployContract = 7,
-  kDeltaTypeConsumeUniquifier = 8
+  kDeltaTypeConsumeUniquifier = 8,
+  kDeltaTypeOutboundQueueInsert = 9
 };
 
 struct AuthDataChangeSigner {
@@ -220,6 +231,15 @@ case kDeltaTypeConsumeUniquifier:
   /// Conflicts:
   ///   - Will conflict with any other attempt to consume the same [`Uniquifier`].
   ConsumeUniquifierArgs consume_uniquifier_args;
+case kDeltaTypeOutboundQueueInsert:
+  /// Appends messages to the outbound queue of the current address.
+  ///
+  /// Item Type: `kItemTypeOutboundQueue`
+  ///
+  /// Conflicts:
+  ///   - Insertions do not conflict with each other, up to
+  ///     `kConfigParamMaxOutboundQueueBlockEntries` in one block.
+  OutboundMessage outbound_messages<kMaxOutboundMessagesPerTransaction>;
 };
 
 /// Maximum heights with an unexpired consumed uniquifier in a cache.

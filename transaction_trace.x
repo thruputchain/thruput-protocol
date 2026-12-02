@@ -618,6 +618,19 @@ struct SyscallU128MulDivRemTrace {
   SyscallU128MulDivRemOutputs *outputs;
 };
 
+struct SyscallOutboundQueueInsertInputs {
+  opaque message<>;
+};
+
+struct SyscallOutboundQueueInsertOutputs {
+  void;
+};
+
+struct SyscallOutboundQueueInsertTrace {
+  SyscallOutboundQueueInsertInputs inputs;
+  SyscallOutboundQueueInsertOutputs *outputs;
+};
+
 // === Main Trace Body ===
 
 union SyscallTraceBody switch (SyscallNo syscall_number)
@@ -708,6 +721,8 @@ case kU256MulDivRem:
   SyscallU256MulDivRemTrace u256_mul_div_rem;
 case kU128MulDivRem:
   SyscallU128MulDivRemTrace u128_mul_div_rem;
+case kOutboundQueueInsert:
+  SyscallOutboundQueueInsertTrace outbound_queue_insert;
 default:
   void;
 };
