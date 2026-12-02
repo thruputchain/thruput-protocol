@@ -618,6 +618,19 @@ struct SyscallU128MulDivRemTrace {
   SyscallU128MulDivRemOutputs *outputs;
 };
 
+struct SyscallGetContractHashInputs {
+  ContractAddress *address;
+};
+
+struct SyscallGetContractHashOutputs {
+  SHA256Hash contract_hash;
+};
+
+struct SyscallGetContractHashTrace {
+  SyscallGetContractHashInputs inputs;
+  SyscallGetContractHashOutputs *outputs;
+};
+
 // === Main Trace Body ===
 
 union SyscallTraceBody switch (SyscallNo syscall_number)
@@ -708,6 +721,8 @@ case kU256MulDivRem:
   SyscallU256MulDivRemTrace u256_mul_div_rem;
 case kU128MulDivRem:
   SyscallU128MulDivRemTrace u128_mul_div_rem;
+case kGetContractHash:
+  SyscallGetContractHashTrace get_contract_hash;
 default:
   void;
 };
