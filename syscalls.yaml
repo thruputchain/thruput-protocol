@@ -1097,24 +1097,27 @@ syscalls:
     number: 43
     since_minor: 3
     description: >
-      Returns the hash of a contract's code.
+      Returns a contract hash: SHA256(XDR(Contract)), the SHA-256 hash of the
+      XDR-encoded Contract. This is the hash that DeployedContractHash records
+      and that DeployContract takes as contract_hash, not a hash of the
+      contract's code alone.
 
-      With address given, returns the hash of the code that an Invoke of
-      address from the current call frame would run. Like a storage read,
-      this sees the committed snapshot and the current transaction's own
-      effects on it: a contract deployed at address earlier in the
-      transaction counts as deployed. A deployment by another transaction in
-      the current block does not. A root invocation of an address with
-      nothing deployed runs the chain's default wallet, but an Invoke of it
-      fails, so it reports nothing deployed.
+      With the address given, returns the hash of the contract that an
+      Invoke of the address from the current call frame would run. Like a
+      storage read, this sees the committed snapshot and the current
+      transaction's own effects on it: a contract deployed at the address
+      earlier in the transaction counts as deployed. A deployment by another
+      transaction in the current block does not. A root invocation of an
+      address with nothing deployed runs the chain's default wallet, but an
+      Invoke of it fails, so it reports nothing deployed.
 
-      With address omitted, returns the hash of the code running in the
-      current call frame, and never fails. This differs from passing the
+      With the address omitted, returns the hash of the contract running in
+      the current call frame, and never fails. This differs from passing the
       current address in a root invocation that runs the default wallet at
       an address where nothing is deployed.
     errors:
       - code: kSyscallErrorCodeStorageKeyNotExist
         description: >
-          address was given and nothing is deployed at it: its Metadata
-          storage key, which holds its deployment, does not exist in the
-          current transaction's view. contract_hash is left untouched.
+          The address was given and nothing is deployed at it: its Metadata
+          storage key, which holds its DeployedContractHash, does not exist
+          in the current transaction's view. contract_hash is left untouched.
