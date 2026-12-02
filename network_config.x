@@ -31,7 +31,7 @@ enum ConfigParamID {
   kConfigParamMaxSubtransactionOutputBytes = 16,
   kConfigParamMinSyscallApiMinor = 17,
   kConfigParamMaxSyscallApiMinor = 18,
-  kConfigParamMaxOutboundMessagesPerBlock = 19
+  kConfigParamMaxOutboundQueueBlockEntries = 19
 };
 
 /// One configuration parameter and the value in force for it.
@@ -338,11 +338,11 @@ case kConfigParamMaxSyscallApiMinor:
   /// implements.
   unsigned int max_syscall_api_minor;
 
-case kConfigParamMaxOutboundMessagesPerBlock:
-  /// Outbound messages one block's transactions may insert. A proposer
-  /// leaves out a transaction that would exceed it; a block over it is
-  /// invalid. 0 disables `OutboundQueueInsert`. 1024 if not stated.
-  unsigned int max_outbound_messages_per_block;
+case kConfigParamMaxOutboundQueueBlockEntries:
+  /// Outbound messages one sender may insert in one block. A proposer leaves
+  /// out a transaction that would exceed it; a block over it is invalid.
+  /// 0 disables `OutboundQueueInsert`. 256 if not stated.
+  unsigned int max_outbound_queue_block_entries;
 };
 
 /// The parameters a chain states, as a list rather than fixed fields. A new

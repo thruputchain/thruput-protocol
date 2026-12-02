@@ -1094,10 +1094,9 @@ syscalls:
     since_minor: 3
     experimental: true
     description: >
-      Adds a message to the chain's outbound queue, for consumers that
-      verify this chain as a light client. Not for events: use LogEvent. The
-      message is recorded with the current contract as its sender. Discarded
-      if the frame aborts.
+      Adds a message to the current contract's outbound queue, for
+      consumers that verify this chain as a light client. Not for events:
+      use LogEvent. Discarded if the frame aborts.
     errors:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >

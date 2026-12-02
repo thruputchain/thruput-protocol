@@ -8,8 +8,9 @@ namespace hogd {
 // Outbound messages: for consumers that verify this chain as a light client.
 // Not the event system (event.x).
 //
-// Every message since genesis is a leaf of one RFC 6962 Merkle tree
-// (SHA-256). Each block appends its messages, sorted by XDR encoding.
+// Each sending contract has its own queue: an RFC 6962 Merkle tree (SHA-256)
+// over every message it has inserted. A block appends a contract's messages
+// to its queue, sorted by XDR encoding.
 
 /// Max payload bytes of one outbound message.
 const kMaxOutboundMessageLen = 256; // #[rust(const=u32)]
@@ -30,15 +31,18 @@ struct OutboundMessage {
   OutboundMessagePayload payload;
 };
 
-/// Preimage of `ProposalHeader::outbound_hash`.
+/// One sender's queue.
 struct OutboundQueueCommit {
-  /// Messages inserted since genesis.
+  /// Messages the sender has inserted.
   unsigned hyper count;
   /// Merkle root over them.
   SHA256Hash root;
 };
 
-/// sha256(XDR(OutboundQueueCommit)).
+/// Root of the merkle-patricia trie over every sender's queue:
+///
+/// - key: the sender's ContractAddress;
+/// - value: XDR(OutboundQueueCommit).
 typedef SHA256Hash OutboundHash; // #[rust(newtype)]
 
 } // namespace hogd
