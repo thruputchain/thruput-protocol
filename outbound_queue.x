@@ -22,8 +22,6 @@ typedef opaque OutboundMessagePayload<kMaxOutboundMessageLen>; // #[rust(newtype
 
 /// One outbound message. Unique, so a consumer can deduplicate by its hash.
 struct OutboundMessage {
-  /// The contract that called OutboundQueueInsert.
-  ContractAddress sender;
   /// The transaction that inserted it.
   TransactionHash tx_hash;
   /// Its position among that transaction's inserts, from 0.
@@ -41,7 +39,7 @@ struct OutboundQueueCommit {
 
 /// Root of the merkle-patricia trie over every sender's queue:
 ///
-/// - key: the sender's ContractAddress;
+/// - key: the ContractAddress that called OutboundQueueInsert;
 /// - value: XDR(OutboundQueueCommit).
 typedef SHA256Hash OutboundHash; // #[rust(newtype)]
 
