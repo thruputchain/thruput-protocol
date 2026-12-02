@@ -29,18 +29,20 @@ struct OutboundMessage {
   OutboundMessagePayload payload;
 };
 
-/// One sender's queue.
-struct OutboundQueueCommit {
-  /// Messages the sender has inserted.
+/// A contract's outbound queue: the item at its `OutboundQueue` storage key.
+/// Holds what appending needs, not the messages.
+struct OutboundQueueData {
+  /// Messages inserted so far.
   unsigned hyper count;
-  /// Merkle root over them.
-  SHA256Hash root;
+  /// Roots of the complete subtrees those messages split into, largest first:
+  /// one per set bit of `count`.
+  SHA256Hash peaks<64>;
 };
 
-/// Root of the merkle-patricia trie over every sender's queue:
+/// Root of the merkle-patricia trie over every outbound queue:
 ///
-/// - key: the ContractAddress that called OutboundQueueInsert;
-/// - value: XDR(OutboundQueueCommit).
+/// - key: the queue's ContractAddress;
+/// - value: the queue's Merkle root.
 typedef SHA256Hash OutboundHash; // #[rust(newtype)]
 
 } // namespace hogd

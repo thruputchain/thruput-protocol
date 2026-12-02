@@ -43,7 +43,8 @@ enum DbConflictCode {
   QueueConsumer = 6,
 
   /// A per-item capacity limit was hit: replay-cache active heights or
-  /// nonces, retrocausal-queue block entries, or auth signer slots.
+  /// nonces, retrocausal-queue or outbound-queue block entries, or auth
+  /// signer slots.
   CapacityExceeded = 7,
 
   /// The native-token balance at the diagnostic's address cannot cover the
