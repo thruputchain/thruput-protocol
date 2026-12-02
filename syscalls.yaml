@@ -1087,8 +1087,6 @@ syscalls:
           The divisor is zero.
   - name: "OutboundQueueInsert"
     inputs:
-      - name: "queue"
-        typename: "OutboundQueueId"
       - name: "message"
         span_argument: true
     outputs:
@@ -1096,9 +1094,8 @@ syscalls:
     since_minor: 3
     experimental: true
     description: >
-      Adds a message to the block's outbound messages, addressed to queue
-      (by convention the destination's chain id), for consumers that verify
-      this chain as a light client. Not for events: use LogEvent. The
+      Adds a message to the chain's outbound queue, for consumers that
+      verify this chain as a light client. Not for events: use LogEvent. The
       message is recorded with the current contract as its sender. Discarded
       if the frame aborts.
     errors:
