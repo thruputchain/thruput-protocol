@@ -1017,9 +1017,8 @@ syscalls:
         typename: "uint128_t"
     number: 40
     since_minor: 2
-    experimental: true
     description: >
-      Experimental unsigned 256-bit integer square root. value is 32 bytes,
+      Unsigned 256-bit integer square root. value is 32 bytes,
       least significant byte first, as a 128-bit integer argument is 16.
       Returns the largest root with root * root <= value, which always fits
       128 bits.
@@ -1042,9 +1041,8 @@ syscalls:
         typename: "U256Le"
     number: 41
     since_minor: 2
-    experimental: true
     description: >
-      Experimental unsigned 256-bit multiply-then-divide. Divides the exact
+      Unsigned 256-bit multiply-then-divide. Divides the exact
       512-bit product a * b by divisor. Returns the quotient as its low and
       high 256 bits, and the remainder, so that
       a * b = (quotient_hi * 2^256 + quotient_lo) * divisor + remainder
@@ -1073,9 +1071,8 @@ syscalls:
         typename: "uint128_t"
     number: 42
     since_minor: 2
-    experimental: true
     description: >
-      Experimental unsigned 128-bit multiply-then-divide: U256MulDivRem at
+      Unsigned 128-bit multiply-then-divide: U256MulDivRem at
       half the width. Divides the exact 256-bit product a * b by divisor.
       Returns the quotient as its low and high 128 bits, and the remainder,
       so that
@@ -1097,27 +1094,20 @@ syscalls:
     number: 43
     since_minor: 3
     description: >
-      Returns a contract hash: SHA256(XDR(Contract)), the SHA-256 hash of the
-      XDR-encoded Contract. This is the hash that DeployedContractHash records
-      and that DeployContract takes as contract_hash, not a hash of the
-      contract's code alone.
+      Returns the hash of the contract deployed at the queried address,
+      in the view of the current transaction.  Like other storage reads,
+      a contract observes earlier writes within the transaction
+      (from non-reverted frames) but not writes from concurrent transactions.
 
-      With the address given, returns the hash of the contract that an
-      Invoke of the address from the current call frame would run. Like a
-      storage read, this sees the committed snapshot and the current
-      transaction's own effects on it: a contract deployed at the address
-      earlier in the transaction counts as deployed. A deployment by another
-      transaction in the current block does not. A root invocation of an
-      address with nothing deployed runs the chain's default wallet, but an
-      Invoke of it fails, so it reports nothing deployed.
+      Omitting the input argument is equivalent to passing the current
+      frame's address.
 
-      With the address omitted, returns the hash of the contract running in
-      the current call frame, and never fails. This differs from passing the
-      current address in a root invocation that runs the default wallet at
-      an address where nothing is deployed.
+      The returned hash is defined as SHA256(XDR(Contract)),
+      the SHA-256 hash of the XDR-encoded Contract.
+      This is the hash that DeployedContractHash records.
     errors:
       - code: kSyscallErrorCodeStorageKeyNotExist
         description: >
-          The address was given and nothing is deployed at it: its Metadata
-          storage key, which holds its DeployedContractHash, does not exist
-          in the current transaction's view. contract_hash is left untouched.
+          Nothing is deployed at the address: its Metadata storage key, which
+          holds its DeployedContractHash, does not exist in the current
+          transaction's view. contract_hash is left untouched.
