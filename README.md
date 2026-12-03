@@ -29,9 +29,15 @@ bindings from it. Every push to `main` dispatches their auto-update workflows
 
 ## Formatting
 
-`./scripts/xdrformat` reindents every tracked `.x` file with Emacs
-(`scripts/reindent.el`, `scripts/xdr-mode.el`). `./scripts/xdrformat --check`
-fails if that changes anything; CI runs it.
+`./scripts/xdrformat` reindents every tracked `.x` file with
+`thruput-xdr-fmt`, which the `thruput-xdr-codegen` crate (from
+[xdrs](https://github.com/thruputchain/xdrs)) installs:
+
+    cargo install --locked thruput-xdr-codegen
+
+`./scripts/xdrformat --check` changes nothing, names each file that is not
+formatted, and fails if there are any. CI runs it, with the version of the
+crate that `.github/workflows/cpp.yml` names.
 
 ## Checks
 
