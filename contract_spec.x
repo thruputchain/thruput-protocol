@@ -81,8 +81,13 @@ struct ContractVectorType {
 ///   one      the payload is that type
 ///   several  the payload is one of them (`Signed<AnyOf<(A, B)>>`)
 ///
-/// The list has no duplicates. Its order is the order the author wrote and
-/// carries no meaning: compare it as a set.
+/// An entry may be a Param. A reader replaces it with every type in that
+/// parameter's binding (see ContractTypeBinding), then removes duplicates. If
+/// a Param's binding is empty, the payload type is not known, whatever else
+/// the list holds.
+///
+/// As written, the list has no duplicates. Its order is the order the author
+/// wrote and carries no meaning: compare it as a set.
 struct ContractSignedTokenPreimage {
   ContractType preimage_types<>;
 };
@@ -115,7 +120,9 @@ enum ContractTypeKind {
   // A reference to one of the enclosing interface's type parameters. Valid
   // only inside the methods of a ContractSpecInterface whose `params` declare
   // it; a contract's spec says what it is through that interface's `bindings`.
-  // It has no value encoding of its own: a value has the bound type's encoding.
+  // Inside a token's `preimage_types` it stands for every type in its binding.
+  // Anywhere else its binding has exactly one type, and a value has that
+  // type's encoding.
   Param = 20
 };
 
@@ -206,12 +213,18 @@ struct ContractSpecMethod {
 };
 
 /// What one contract uses for one of an interface's type parameters.
+///
+/// `types` has the meaning of a token's `preimage_types`: empty for not
+/// known, one type, or several for one of them. Only a parameter that the
+/// interface uses solely inside token payloads may bind zero or several types
+/// (for example `type Grant = AnyOf<(A, B)>`, or `Opaque`). A parameter used
+/// anywhere else binds exactly one.
 struct ContractTypeBinding {
   // The parameter's name, as declared in the interface's `params`.
   ContractSpecString param;
-  // The bound type. It contains no Param, and every named type it reaches is
-  // in the spec's `type_defs`.
-  ContractType ty;
+  // The bound types, without duplicates. They contain no Param, and every
+  // named type they reach is in the spec's `type_defs`.
+  ContractType types<>;
 };
 
 /// An interface, as one contract implements it.
@@ -232,7 +245,10 @@ struct ContractSpecInterface {
   ContractSpecString params<>;
   // In a contract's spec: exactly one binding per parameter, in `params`
   // order. In an interface-only spec, which describes the interface without
-  // an implementation: empty.
+  // an implementation: empty. The format does not say which kind of spec it
+  // is; the reader knows from where it got it. A deployed contract's spec
+  // is a contract's spec, so a reader rejects one that leaves a parameter
+  // unbound; a spec built from an interface crate is interface-only.
   ContractTypeBinding bindings<>;
   ContractExceptionType throws<>;
   ContractSpecMethod methods<>;
