@@ -39,6 +39,12 @@ bindings from it. Every push to `main` dispatches their auto-update workflows
 formatted, and fails if there are any. CI runs it, with the version of the
 crate that `.github/workflows/cpp.yml` names.
 
+The Emacs mode that `thruput-xdr-fmt` takes its rules from is still in
+`scripts/`, for editing `.x` files in Emacs: `xdr-mode.el`, and `reindent.el`,
+which reindents files in batch mode
+(`emacs -Q --batch -l scripts/reindent -- FILE...`). Neither
+`scripts/xdrformat` nor CI uses them.
+
 ## Checks
 
 CI also compiles the `.x` files with goxdr, lints `syscalls.yaml`, and runs
