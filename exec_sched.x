@@ -28,10 +28,10 @@ program ExecutorSched
     ExecResult executorsched_ready(void) = 1;
 
     ExecProposeResult executorsched_propose_transaction(BlockID,
-							SignedTransaction) =
+                                                        SignedTransaction) =
     10;
     ExecResult executorsched_validate_transaction(BlockID,
-						  ProposedTransaction) = 20;
+                                                  ProposedTransaction) = 20;
 
     ExecProposeBatchResult executorsched_propose_batch(
       BlockID, SignedTransactionBatch) = 11;
@@ -61,9 +61,9 @@ program ExecutorSched
     // its execution committed to, so any divergence here diverges execution
     // and splits consensus.
     ExecResult executorsched_open_proposal_block(BlockID,
-						 BlockExecutionContext) = 30;
+                                                 BlockExecutionContext) = 30;
     ExecResult executorsched_open_validation_block(BlockID,
-						   BlockExecutionContext) =
+                                                   BlockExecutionContext) =
     40;
     ExecResult executorsched_finish_block(BlockID) = 50;
 

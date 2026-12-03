@@ -20,9 +20,9 @@ program SCP_Handle
 
     void scp_handle_emit_envelope(SCPEnvelope) = 10;
     SCPValidationLevel scp_handle_validate_ballot_value(SCPSlotIndex,
-							SCPValue) = 20;
+                                                        SCPValue) = 20;
     SCPValidationLevel scp_handle_validate_nomination_value(SCPSlotIndex,
-							    SCPValue) = 30;
+                                                            SCPValue) = 30;
     SCPOptValue scp_handle_extract_valid_value(SCPSlotIndex, SCPValue) = 40;
     SCPOptValue scp_handle_combine_candidates(SCPSlotIndex, SCPValues) = 50;
 
