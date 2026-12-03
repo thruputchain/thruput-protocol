@@ -3,14 +3,18 @@
 # nothing, names each file that is not formatted, and fails if there are any.
 set -euo pipefail
 
+# The version to format with: that of the thruput-xdr-codegen crate, which
+# has the formatter, that --install installs. CI installs it that way.
+VERSION=0.19.0
 # Set XDR_FMT to use a formatter that is not on PATH.
 FMT="${XDR_FMT:-thruput-xdr-fmt}"
 CHECK=""
 
 usage() {
-  echo "Usage: $0 [--check] [--help]"
-  echo "  --check   Check formatting instead of applying changes"
-  echo "  --help    Show this help message"
+  echo "Usage: $0 [--check | --install] [--help]"
+  echo "  --check     Check formatting instead of applying changes"
+  echo "  --install   Install version $VERSION of the formatter, with cargo"
+  echo "  --help      Show this help message"
   exit 2
 }
 
@@ -18,14 +22,25 @@ for arg in "$@"; do
   case "${arg}" in
   '--help' | '-h') usage ;;
   '--check' | '-c') CHECK="--check" ;;
+  '--install') exec cargo install --locked --version "$VERSION" thruput-xdr-codegen ;;
   *) usage ;;
   esac
 done
 
-if ! command -v "$FMT" >/dev/null; then
-  echo "$0: $FMT not found. It is part of the thruput-xdr-codegen crate:" >&2
-  echo "  cargo install --locked thruput-xdr-codegen" >&2
+if ! FMT="$(command -v "$FMT")"; then
+  echo "$0: ${XDR_FMT:-thruput-xdr-fmt} not found; $0 --install installs it" >&2
   exit 1
+fi
+# Absolute, because it runs from the repository root.
+case "$FMT" in
+/*) ;;
+*) FMT="$PWD/$FMT" ;;
+esac
+
+# Another version may format differently, so CI may disagree with it.
+FOUND="$("$FMT" --version | awk '{print $2}')"
+if [ "$FOUND" != "$VERSION" ]; then
+  echo "$0: warning: formatting with version $FOUND, not $VERSION" >&2
 fi
 
 # The repository root, wherever this is run from.

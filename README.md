@@ -31,13 +31,13 @@ bindings from it. Every push to `main` dispatches their auto-update workflows
 
 `./scripts/xdrformat` reindents every tracked `.x` file with
 `thruput-xdr-fmt`, which the `thruput-xdr-codegen` crate (from
-[xdrs](https://github.com/thruputchain/xdrs)) installs:
-
-    cargo install --locked thruput-xdr-codegen
+[xdrs](https://github.com/thruputchain/xdrs)) installs.
+`./scripts/xdrformat --install` installs it with cargo, at the version the
+script names. CI installs it the same way, and the script warns when it
+formats with another version.
 
 `./scripts/xdrformat --check` changes nothing, names each file that is not
-formatted, and fails if there are any. CI runs it, with the version of the
-crate that `.github/workflows/cpp.yml` names.
+formatted, and fails if there are any; CI runs it.
 
 The Emacs mode that `thruput-xdr-fmt` takes its rules from is still in
 `scripts/`, for editing `.x` files in Emacs: `xdr-mode.el`, and `reindent.el`,
