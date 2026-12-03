@@ -1095,7 +1095,7 @@ syscalls:
     since_minor: 3
     description: >
       Returns the hash of the contract deployed at the queried address,
-      in the view of the current transaction.  Like other storage writes,
+      in the view of the current transaction.  Like other storage reads,
       a contract observes earlier writes within the transaction
       (from non-reverted frames) but not writes from concurrent transactions.
 
