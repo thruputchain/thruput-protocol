@@ -75,8 +75,16 @@ struct ContractVectorType {
 // SignedTokenPreimage (Rust: SignedTokenPreimage)
 // ---------------------------------------------------------------------------
 
+/// The payload of an auth token, as a list of the types it may have:
+///
+///   empty    the payload type is not known (`Signed<Opaque>`)
+///   one      the payload is that type
+///   several  the payload is one of them (`Signed<AnyOf<(A, B)>>`)
+///
+/// The list has no duplicates. Its order is the order the author wrote and
+/// carries no meaning: compare it as a set.
 struct ContractSignedTokenPreimage {
-  ContractType *preimage_type; // #[rust(box_ptr)], #[cpp(box)]
+  ContractType preimage_types<>;
 };
 
 enum ContractTypeKind {
@@ -103,7 +111,12 @@ enum ContractTypeKind {
   U256 = 18,
   // Contract values are exactly 32 bytes, most-significant byte first, in
   // two's-complement representation. Event topics use the same bytes directly.
-  I256 = 19
+  I256 = 19,
+  // A reference to one of the enclosing interface's type parameters. Valid
+  // only inside the methods of a ContractSpecInterface whose `params` declare
+  // it; a contract's spec says what it is through that interface's `bindings`.
+  // It has no value encoding of its own: a value has the bound type's encoding.
+  Param = 20
 };
 
 union ContractType switch (ContractTypeKind v)
@@ -148,6 +161,9 @@ case U256:
   void;
 case I256:
   void;
+case Param:
+  // The parameter's name, as declared in the interface's `params`.
+  ContractSpecString param;
 };
 
 // ---------------------------------------------------------------------------
@@ -189,9 +205,35 @@ struct ContractSpecMethod {
   ContractMethodEffect *effect;
 };
 
+/// What one contract uses for one of an interface's type parameters.
+struct ContractTypeBinding {
+  // The parameter's name, as declared in the interface's `params`.
+  ContractSpecString param;
+  // The bound type. It contains no Param, and every named type it reaches is
+  // in the spec's `type_defs`.
+  ContractType ty;
+};
+
+/// An interface, as one contract implements it.
+///
+/// An interface may declare type parameters (Rust associated types), which its
+/// methods name with Param types. Parameter names are plain strings, like
+/// method and field names: a Param resolves only against its own interface's
+/// `params`, so a name cannot collide with anything outside it.
+///
+/// Methods keep their Param types, so an interface's methods are the same in
+/// every implementation; `bindings` say what this contract uses, and a reader
+/// substitutes them to get concrete types. Bindings are metadata for clients:
+/// they change no on-chain check, and they enter no interface or entrypoint ID.
 struct ContractSpecInterface {
   ContractSpecString name;
   ContractSpecString vers;
+  // The declared type parameters, in declaration order, without duplicates.
+  ContractSpecString params<>;
+  // In a contract's spec: exactly one binding per parameter, in `params`
+  // order. In an interface-only spec, which describes the interface without
+  // an implementation: empty.
+  ContractTypeBinding bindings<>;
   ContractExceptionType throws<>;
   ContractSpecMethod methods<>;
 };
