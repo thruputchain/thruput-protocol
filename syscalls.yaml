@@ -1099,11 +1099,11 @@ syscalls:
       a contract observes earlier writes within the transaction
       (from non-reverted frames) but not writes from concurrent transactions.
 
-      Omitting the input argument is equivalent to passing the current 
+      Omitting the input argument is equivalent to passing the current
       frame's address.
-      
-      The returned hash is defined as SHA256(XDR(Contract)), 
-      the SHA-256 hash of the XDR-encoded Contract. 
+
+      The returned hash is defined as SHA256(XDR(Contract)),
+      the SHA-256 hash of the XDR-encoded Contract.
       This is the hash that DeployedContractHash records.
     errors:
       - code: kSyscallErrorCodeStorageKeyNotExist
