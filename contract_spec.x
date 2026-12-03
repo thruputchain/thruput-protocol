@@ -120,9 +120,10 @@ enum ContractTypeKind {
   // A reference to one of the enclosing interface's type parameters. Valid
   // only inside the methods of a ContractSpecInterface whose `params` declare
   // it; a contract's spec says what it is through that interface's `bindings`.
-  // Inside a token's `preimage_types` it stands for every type in its binding.
-  // Anywhere else its binding has exactly one type, and a value has that
-  // type's encoding.
+  // As an entry of a token's `preimage_types`, it stands for every type in
+  // its binding. Anywhere else, including nested inside such an entry (as in
+  // `Signed<Vec<Self::Grant>>`), its binding has exactly one type, and a value
+  // has that type's encoding.
   Param = 20
 };
 
@@ -216,9 +217,10 @@ struct ContractSpecMethod {
 ///
 /// `types` has the meaning of a token's `preimage_types`: empty for not
 /// known, one type, or several for one of them. Only a parameter that the
-/// interface uses solely inside token payloads may bind zero or several types
-/// (for example `type Grant = AnyOf<(A, B)>`, or `Opaque`). A parameter used
-/// anywhere else binds exactly one.
+/// interface uses only as an entry of a token's `preimage_types` may bind zero
+/// or several types (for example `type Grant = AnyOf<(A, B)>`, or `Opaque`).
+/// A parameter used anywhere else, including nested inside such an entry,
+/// binds exactly one.
 struct ContractTypeBinding {
   // The parameter's name, as declared in the interface's `params`.
   ContractSpecString param;
