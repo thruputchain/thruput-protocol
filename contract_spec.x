@@ -109,7 +109,8 @@ enum ContractTypeKind {
   // A value of the inner type, carried on the wire as its encoding inside
   // `Bytes`. The bytes hold exactly one value of the inner type and nothing
   // after it. A caller that does not know the inner type can still pass the
-  // value on.
+  // value on. The inner type reaches no `SignedToken`: a token's handle is
+  // not part of its encoding.
   Encoded = 20,
   // A type that the spec does not know. It has no value encoding, so after
   // type arguments are substituted it appears only as the inner type of
