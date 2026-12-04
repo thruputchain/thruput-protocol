@@ -219,18 +219,14 @@ struct ContractTypeBinding {
 /// are metadata for clients: they change no on-chain check, and they enter no
 /// interface or entrypoint ID.
 ///
-/// In a contract's spec, `bindings` has one entry per parameter, in `params`
-/// order. A spec that describes an interface without an implementation has no
-/// bindings, and records a type that depends on a parameter as not known. The
-/// format does not say which kind of spec it is; the reader knows from where it
-/// got the spec, so it rejects a deployed contract's spec that leaves a
-/// parameter unbound.
+/// In a contract's spec, `bindings` has one entry per parameter, sorted by
+/// name, with no name twice. A spec that describes an interface without an
+/// implementation has no bindings, and records a type that depends on a
+/// parameter as not known.
 struct ContractSpecInterface {
   ContractSpecString name;
   ContractSpecString vers;
-  // Declared type parameters, in declaration order, without duplicates.
-  ContractSpecString params<>;
-  // One binding per parameter, in `params` order; empty without an
+  // One binding per type parameter, sorted by name; empty without an
   // implementation.
   ContractTypeBinding bindings<>;
   ContractExceptionType throws<>;
