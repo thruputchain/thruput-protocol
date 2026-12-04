@@ -71,10 +71,6 @@ struct ContractVectorType {
   unsigned int max_len;
 };
 
-// ---------------------------------------------------------------------------
-// Named types and generic type arguments
-// ---------------------------------------------------------------------------
-
 /// A reference to a user-defined type in the spec's `type_defs`, with one
 /// type argument for each of the definition's `type_params`, in the same
 /// order. `args` is empty for a type that is not generic.
@@ -101,6 +97,8 @@ enum ContractTypeKind {
   Named = 14,
   U8 = 15,
   Array = 16,
+  // An auth token. Its payload type is one type, `AnyOf` (one of several
+  // types), or `Opaque` (not known).
   SignedToken = 17,
   // Contract values are exactly 32 bytes, most-significant byte first.
   // Event topics use the same bytes directly, without hashing.
@@ -108,10 +106,10 @@ enum ContractTypeKind {
   // Contract values are exactly 32 bytes, most-significant byte first, in
   // two's-complement representation. Event topics use the same bytes directly.
   I256 = 19,
-  // A value of the inner type, carried on the wire as its encoding in an
-  // opaque byte string (the same bytes as `Bytes`). The byte string holds
-  // exactly one value of the inner type, with no bytes left over. A caller
-  // that does not know the inner type can still pass the value on.
+  // A value of the inner type, carried on the wire as its encoding inside
+  // `Bytes`. The bytes hold exactly one value of the inner type and nothing
+  // after it. A caller that does not know the inner type can still pass the
+  // value on.
   Encoded = 20,
   // A type that the spec does not know. It has no value encoding, so after
   // type arguments are substituted it appears only as the inner type of
@@ -165,8 +163,6 @@ case U8:
 case Array:
   ContractArrayType array;
 case SignedToken:
-  // The payload type of an auth token: one type, `AnyOf` (one of several
-  // types), or `Opaque` (not known, as for `Signed<Opaque>`).
   ContractType signed_token_payload; // #[rust(box_ptr)], #[cpp(box)]
 case U256:
   void;
@@ -232,9 +228,8 @@ struct ContractSpecInterface {
 // User-defined types (Rust: ContractTypeDef and components)
 // ---------------------------------------------------------------------------
 
-/// A struct. A generic struct declares its type parameters in `type_params`:
-/// non-empty names, with no name twice, that its fields refer to through
-/// `TypeParam`.
+/// A generic struct declares its type parameters in `type_params`: non-empty
+/// names, with no name twice, that its fields refer to through `TypeParam`.
 /// Each use of the struct substitutes the `Named` type's arguments for them.
 /// A generic definition does not refer to itself, directly or through other
 /// definitions, so substitution always ends.
@@ -278,7 +273,7 @@ struct ContractUnionCase {
   ContractUnionCaseType case_type;
 };
 
-/// A union. `type_params` is as for `ContractStructDef`.
+/// `type_params` is as for `ContractStructDef`.
 struct ContractUnionDef {
   ContractSpecId name;
   ContractSpecString type_params<>;
