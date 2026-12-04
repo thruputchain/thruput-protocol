@@ -201,10 +201,9 @@ struct ContractSpecMethod {
 
 /// What one contract chose for one of an interface's type parameters.
 ///
-/// `types` means what a token's `preimage_types` means: one type, or, for a
-/// parameter that is a token payload, several (one of them) or none (not
-/// known). The list has no duplicates, and every named type it reaches is in
-/// the spec's `type_defs`.
+/// `types` means what a token's `preimage_types` means: one type, several (one
+/// of them), or none (not known). The list has no duplicates, and every named
+/// type it reaches is in the spec's `type_defs`.
 struct ContractTypeBinding {
   ContractSpecString name;
   ContractType types<>;
@@ -213,16 +212,17 @@ struct ContractTypeBinding {
 /// An interface, as one contract implements it.
 ///
 /// An interface may declare type parameters (Rust associated types): types
-/// that each implementation chooses. A contract's methods record the concrete
-/// types it chose, and `bindings` names each choice, including one that no
-/// method signature shows, such as the body a SignedOp owner signs. Bindings
-/// are metadata for clients: they change no on-chain check, and they enter no
+/// that each implementation chooses. A method signature may use a parameter
+/// only as a token's payload. A contract's methods record the concrete types
+/// it chose, and `bindings` names each choice, including one that no method
+/// signature shows, such as the body a SignedOp owner signs. Bindings are
+/// metadata for clients: they change no on-chain check, and they enter no
 /// interface or entrypoint ID.
 ///
 /// In a contract's spec, `bindings` has one entry per parameter, sorted by
 /// name, with no name twice. A spec that describes an interface without an
-/// implementation has no bindings, and records a type that depends on a
-/// parameter as not known.
+/// implementation has no bindings, and records a parameter's token as not
+/// known: an empty `preimage_types`.
 struct ContractSpecInterface {
   ContractSpecString name;
   ContractSpecString vers;
