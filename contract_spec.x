@@ -72,16 +72,6 @@ struct ContractVectorType {
 };
 
 // ---------------------------------------------------------------------------
-// SignedTokenPreimage (Rust: SignedTokenPreimage)
-// ---------------------------------------------------------------------------
-
-/// The payload type of an auth token: one type, `AnyOf` (one of several
-/// types), or `Opaque` (not known, as for `Signed<Opaque>`).
-struct ContractSignedTokenPreimage {
-  ContractType preimage_type; // #[rust(box_ptr)], #[cpp(box)]
-};
-
-// ---------------------------------------------------------------------------
 // Named types and generic type arguments
 // ---------------------------------------------------------------------------
 
@@ -119,8 +109,9 @@ enum ContractTypeKind {
   // two's-complement representation. Event topics use the same bytes directly.
   I256 = 19,
   // A value of the inner type, carried on the wire as its encoding in an
-  // opaque byte string (the same bytes as `Vector` of `U8` with no bound). A
-  // caller that does not know the inner type can still pass the value on.
+  // opaque byte string (the same bytes as `Bytes`). The byte string holds
+  // exactly one value of the inner type, with no bytes left over. A caller
+  // that does not know the inner type can still pass the value on.
   Encoded = 20,
   // A type that the spec does not know. It has no value encoding, so after
   // type arguments are substituted it appears only as the inner type of
@@ -174,7 +165,9 @@ case U8:
 case Array:
   ContractArrayType array;
 case SignedToken:
-  ContractSignedTokenPreimage signed_token_preimage;
+  // The payload type of an auth token: one type, `AnyOf` (one of several
+  // types), or `Opaque` (not known, as for `Signed<Opaque>`).
+  ContractType signed_token_payload; // #[rust(box_ptr)], #[cpp(box)]
 case U256:
   void;
 case I256:
@@ -240,7 +233,8 @@ struct ContractSpecInterface {
 // ---------------------------------------------------------------------------
 
 /// A struct. A generic struct declares its type parameters in `type_params`:
-/// names, with no name twice, that its fields refer to through `TypeParam`.
+/// non-empty names, with no name twice, that its fields refer to through
+/// `TypeParam`.
 /// Each use of the struct substitutes the `Named` type's arguments for them.
 /// A generic definition does not refer to itself, directly or through other
 /// definitions, so substitution always ends.
