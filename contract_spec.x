@@ -75,18 +75,22 @@ struct ContractVectorType {
 // SignedTokenPreimage (Rust: SignedTokenPreimage)
 // ---------------------------------------------------------------------------
 
-/// The payload of an auth token, as a list of the types it may have:
-///
-/// ```text
-/// empty    the payload type is not known (`Signed<Opaque>`)
-/// one      the payload is that type
-/// several  the payload is one of them (`Signed<AnyOf<(A, B)>>`)
-/// ```
-///
-/// The list has no duplicates. Its order carries no meaning: compare it as a
-/// set.
+/// The payload type of an auth token: one type, `AnyOf` (one of several
+/// types), or `Opaque` (not known, as for `Signed<Opaque>`).
 struct ContractSignedTokenPreimage {
-  ContractType preimage_types<>;
+  ContractType preimage_type; // #[rust(box_ptr)], #[cpp(box)]
+};
+
+// ---------------------------------------------------------------------------
+// Named types and generic type arguments
+// ---------------------------------------------------------------------------
+
+/// A reference to a user-defined type in the spec's `type_defs`, with one
+/// type argument for each of the definition's `type_params`, in the same
+/// order. `args` is empty for a type that is not generic.
+struct ContractNamedType {
+  ContractSpecId name;
+  ContractType args<>;
 };
 
 enum ContractTypeKind {
@@ -113,7 +117,24 @@ enum ContractTypeKind {
   U256 = 18,
   // Contract values are exactly 32 bytes, most-significant byte first, in
   // two's-complement representation. Event topics use the same bytes directly.
-  I256 = 19
+  I256 = 19,
+  // A value of the inner type, carried on the wire as its encoding in an
+  // opaque byte string (the same bytes as `Vector` of `U8` with no bound). A
+  // caller that does not know the inner type can still pass the value on.
+  Encoded = 20,
+  // A type that the spec does not know. It has no value encoding, so after
+  // type arguments are substituted it appears only as the inner type of
+  // `Encoded` or as an auth token's payload type, which are bytes on the wire.
+  Opaque = 21,
+  // One of two or more types. It has no value encoding, so it appears only
+  // as an auth token's payload type. No member is listed twice, no member is
+  // `AnyOf` or `Opaque`, and the order carries no meaning: compare the
+  // members as a set.
+  AnyOf = 22,
+  // A type parameter of the enclosing generic type definition, by name. It
+  // appears only inside a definition that declares that name in its
+  // `type_params`.
+  TypeParam = 23
 };
 
 union ContractType switch (ContractTypeKind v)
@@ -147,7 +168,7 @@ case Vector:
 case Tuple:
   ContractType tuple<>;
 case Named:
-  ContractSpecId named;
+  ContractNamedType named;
 case U8:
   void;
 case Array:
@@ -158,6 +179,14 @@ case U256:
   void;
 case I256:
   void;
+case Encoded:
+  ContractType encoded_inner; // #[rust(box_ptr)], #[cpp(box)]
+case Opaque:
+  void;
+case AnyOf:
+  ContractType any_of<>;
+case TypeParam:
+  ContractSpecString type_param;
 };
 
 // ---------------------------------------------------------------------------
@@ -199,36 +228,9 @@ struct ContractSpecMethod {
   ContractMethodEffect *effect;
 };
 
-/// What one contract chose for one of an interface's type parameters.
-///
-/// `types` means what a token's `preimage_types` means: one type, several (one
-/// of them), or none (not known). The list has no duplicates, and every named
-/// type it reaches is in the spec's `type_defs`.
-struct ContractTypeBinding {
-  ContractSpecString name;
-  ContractType types<>;
-};
-
-/// An interface, as one contract implements it.
-///
-/// An interface may declare type parameters (Rust associated types): types
-/// that each implementation chooses. A method signature may use a parameter
-/// only as a token's payload. A contract's methods record the concrete types
-/// it chose, and `bindings` names each choice, including one that no method
-/// signature shows, such as the body a SignedOp owner signs. Bindings are
-/// metadata for clients: they change no on-chain check, and they enter no
-/// interface or entrypoint ID.
-///
-/// In a contract's spec, `bindings` has one entry per parameter, sorted by
-/// name, with no name twice. A spec that describes an interface without an
-/// implementation has no bindings, and records a parameter's token as not
-/// known: an empty `preimage_types`.
 struct ContractSpecInterface {
   ContractSpecString name;
   ContractSpecString vers;
-  // One binding per type parameter, sorted by name; empty without an
-  // implementation.
-  ContractTypeBinding bindings<>;
   ContractExceptionType throws<>;
   ContractSpecMethod methods<>;
 };
@@ -237,8 +239,14 @@ struct ContractSpecInterface {
 // User-defined types (Rust: ContractTypeDef and components)
 // ---------------------------------------------------------------------------
 
+/// A struct. A generic struct declares its type parameters in `type_params`:
+/// names, with no name twice, that its fields refer to through `TypeParam`.
+/// Each use of the struct substitutes the `Named` type's arguments for them.
+/// A generic definition does not refer to itself, directly or through other
+/// definitions, so substitution always ends.
 struct ContractStructDef {
   ContractSpecId name;
+  ContractSpecString type_params<>;
   ContractField fields<>;
 };
 
@@ -276,8 +284,10 @@ struct ContractUnionCase {
   ContractUnionCaseType case_type;
 };
 
+/// A union. `type_params` is as for `ContractStructDef`.
 struct ContractUnionDef {
   ContractSpecId name;
+  ContractSpecString type_params<>;
   ContractUnionCase cases<>;
 };
 
