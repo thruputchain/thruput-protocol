@@ -126,10 +126,10 @@ enum ContractTypeKind {
   // type arguments are substituted it appears only as the inner type of
   // `Encoded` or as an auth token's payload type, which are bytes on the wire.
   Opaque = 21,
-  // One of two or more types. It has no value encoding, so it appears only
-  // as an auth token's payload type. No member is listed twice, no member is
-  // `AnyOf` or `Opaque`, and the order carries no meaning: compare the
-  // members as a set.
+  // One of two or more types. It has no value encoding, so after type
+  // arguments are substituted it appears only as an auth token's payload
+  // type. No member is listed twice, no member is `AnyOf` or `Opaque`, and the
+  // order carries no meaning: compare the members as a set.
   AnyOf = 22,
   // A type parameter of the enclosing generic type definition, by name. It
   // appears only inside a definition that declares that name in its
