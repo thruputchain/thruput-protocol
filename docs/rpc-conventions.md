@@ -124,7 +124,7 @@ machine-readable gate list. To gate a program, add `gate <file.x>` to
 
 CI then fails on any xdrcompat finding that involves a gated file. In a gated
 file every enum is closed, so adding a case to an existing enum is also a
-finding (elsewhere it stays allowed). The gate checks layout. Reviewers check meaning: what a field or procedure means, and
+finding. The gate checks layout. Reviewers check meaning: what a field or procedure means, and
 field order.
 
 How the tool applies the gate:
@@ -133,7 +133,8 @@ How the tool applies the gate:
   gated files are the union of both, so a PR cannot ungate a file. Ungating
   takes a separate change.
 - `gate-proc <program-number> <version> <procedure-number>` gates findings
-  affecting that procedure. The program number accepts hex or decimal. Both
+  affecting that procedure. Every enum its arguments or result reach is closed,
+  including enums declared in other files. The program number accepts hex or decimal. Both
   revisions contribute gates. The four shape intro procedures use this rule
   so sibling procedures can continue to evolve independently.
 - `retired <program-number> <version>` lines come from the head revision only.

@@ -137,28 +137,30 @@ func LoadGate(repo, base, head string) (*Gate, error) {
 	return hg, nil
 }
 
-// ApplyGate drops R7 findings for retired versions and marks findings that
-// involve a gated file. A finding involves a file when the file is in its
-// base or head origin (an origin may list several files).
+func (g *Gate) matches(f Finding) bool {
+	for _, k := range f.procedures {
+		if g.Procedures[k] {
+			return true
+		}
+	}
+	for _, origin := range []string{f.BaseOrigin, f.HeadOrigin} {
+		for _, path := range strings.Split(origin, ", ") {
+			if g.Files[path] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ApplyGate drops retired versions and marks findings covered by a file or procedure gate.
 func ApplyGate(g *Gate, findings []Finding) []Finding {
 	var out []Finding
 	for _, f := range findings {
 		if f.Rule == "R7" && g.Retired[f.ProgramNumber][f.Version] {
 			continue
 		}
-		for _, k := range f.procedures {
-			if g.Procedures[k] {
-				f.Gated = true
-				break
-			}
-		}
-		for _, origin := range []string{f.BaseOrigin, f.HeadOrigin} {
-			for _, path := range strings.Split(origin, ", ") {
-				if g.Files[path] {
-					f.Gated = true
-				}
-			}
-		}
+		f.Gated = f.Gated || g.matches(f)
 		out = append(out, f)
 	}
 	return out
@@ -167,26 +169,5 @@ func ApplyGate(g *Gate, findings []Finding) []Finding {
 // GatedCheck runs Check plus the rules that hold only for gated files, then
 // applies the gate.
 func GatedCheck(g *Gate, base, head *Model) []Finding {
-	return ApplyGate(g, append(Check(base, head), closedEnumAdditions(g, base, head)...))
-}
-
-// closedEnumAdditions reports cases added to an existing enum in a gated file.
-// Enums in gated files are closed (docs/rpc-conventions.md): an old client
-// cannot decode a new value, so a new value needs a new program version.
-// Elsewhere appending a case is normal, so this is not part of Check.
-func closedEnumAdditions(g *Gate, base, head *Model) []Finding {
-	var out []Finding
-	em := stableMatches(base.Enums, head.Enums, func(d *Enum) (string, string) { return d.Name, d.Origin.Path })
-	for _, bk := range sortedKeys(em) {
-		a, b := base.Enums[bk], head.Enums[em[bk]]
-		if !g.Files[a.Origin.Path] && !g.Files[b.Origin.Path] {
-			continue
-		}
-		for _, c := range sortedKeys(b.Cases) {
-			if _, present := a.Cases[c]; !present {
-				out = append(out, Finding{Rule: "R4", Subject: "enum " + b.Name, Detail: fmt.Sprintf("case %s = %s was added to a closed enum", c, head.constValue(b.Namespace, b.Cases[c])), Remedy: "enums in a gated file are closed; add the value in a new program version", BaseOrigin: a.Origin.Path, HeadOrigin: b.Origin.Path})
-			}
-		}
-	}
-	return out
+	return ApplyGate(g, check(base, head, g))
 }

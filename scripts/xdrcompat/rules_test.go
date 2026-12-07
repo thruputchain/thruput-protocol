@@ -909,6 +909,42 @@ func TestLoadGateWarnsAboutUnknownGatedFile(t *testing.T) {
 	}
 }
 
+func TestProcedureGateClosesReachableEnums(t *testing.T) {
+	const rpc = "program P { version V { Reply ping(void)=6; void other(Other)=7; }=1; }=16;"
+	parse := func(cases string) *Model {
+		return model(t, map[string]string{
+			"rpc.x": rpc,
+			"types.x": "typedef Kind Alias; struct Reply { Reply *next; Alias kind; }; " +
+				"enum Kind {" + cases + "}; enum Other {" + cases + "};",
+		})
+	}
+	base := parse("A=0, B=1")
+	for _, tc := range []struct {
+		cases     string
+		wantOther bool
+	}{
+		{"A=0, B=2", true},
+		{"A=0", true},
+		{"A=0, B=1, C=2", false},
+	} {
+		got := GatedCheck(mustGate(t, "gate-proc 16 1 6"), base, parse(tc.cases))
+		var gatedKind, advisoryOther int
+		for _, f := range got {
+			switch {
+			case f.Rule == "R4" && f.Subject == "enum Kind" && f.Gated:
+				gatedKind++
+			case f.Rule == "R4" && f.Subject == "enum Other" && !f.Gated:
+				advisoryOther++
+			default:
+				t.Errorf("%s: unexpected finding %#v", tc.cases, f)
+			}
+		}
+		if gatedKind != 1 || (advisoryOther == 1) != tc.wantOther {
+			t.Errorf("%s: got %#v", tc.cases, got)
+		}
+	}
+}
+
 func TestGatedEnumGainingACaseIsGated(t *testing.T) {
 	base := model(t, map[string]string{
 		"operator.x": "enum Ready { STARTING = 0, READY = 1 };",
