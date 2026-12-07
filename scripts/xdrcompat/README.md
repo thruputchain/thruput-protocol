@@ -163,7 +163,8 @@ CI runs it. With neither flag the file is written to stdout.
 The file is `{format, procedures[], syscalls, contractSpec, transactionHash}`.
 `format` is `thruput-program-digests-v1`; changing how any digest is computed
 is a new format. Each procedure entry has the decimal `program`, `version` and
-`procedure` numbers, `programName`, `name` (both informational), and `digest`.
+`procedure` numbers (`program` is the unsigned 32-bit RPC number, so
+`0x8aa87aa6` is `2326297254`; a program number outside that range is exit 2), `programName`, `name` (both informational), and `digest`.
 Procedures are sorted by program, version, procedure. The input is the root
 `*.x` files less the deprecated variants the checker already excludes, so a
 program served only from an excluded file (Discovery v1) has no entry.
@@ -176,19 +177,30 @@ from these forms, with children joined by `,`:
 | `int`, `unsigned hyper`, `string`, `opaque`, `void`, ... | built-in, as spelled |
 | `struct(a,b)` | fields in declaration order |
 | `enum(0,1,5)` | case values as decimals, sorted numerically |
-| `union(D;1=>a,2\|3=>b,default=>c)` | discriminant shape `D`, then arms sorted by text, labels as sorted decimals |
+| `union(D;1=>a,2=>b,3=>b,default=>c)` | discriminant shape `D`, then one `label=>payload` pair per case label, sorted by label value as a signed integer, then `default` if present |
 | `optional(x)`, `fixed[N](x)`, `var<N>(x)` | `*`, `[N]`, `<N>`; `N` is the evaluated decimal, empty for an unbounded `<>` |
-| `recursive#k` | a reference to the declaration `k` levels up the enclosing stack |
+| `recursive#k` | a reference back to an enclosing `struct(` or `union(` node, with `k` the number of `struct(` and `union(` nodes between them |
 
 Typedefs are transparent. Constants and enum-case labels are resolved to
-integers, so `0x10`, `16` and a constant naming either agree. Anonymous inline
-structs, unions and enums are rendered in place. If a base type does not
-resolve to exactly one declaration, an enum value or array bound does not
-evaluate to an integer, or a union label is not valid, generation fails with
-exit 2 instead of embedding the name. A union label must be a case of the
-discriminant enum (the discriminant may be a typedef of the enum), a constant,
-or a numeric literal; `TRUE` and `FALSE` are the labels of a `bool`
-discriminant. A duplicate (program, version, procedure) number is also exit 2.
+integers, so `0x10`, `16`, `1'6` and a constant naming any of them agree
+(`'` is a digit separator, as in `2'000'000`). Anonymous inline structs,
+unions and enums are rendered in place. If a base type does not resolve to
+exactly one declaration, an enum value or array bound does not evaluate to an
+integer, or a union label is not valid, generation fails with exit 2 instead
+of embedding the name. A union label must be a case of the discriminant enum,
+a constant, or a numeric literal; `TRUE` and `FALSE` are the labels of a
+`bool` discriminant. The discriminant may reach the enum or `bool` through
+typedefs. Two labels with one value are exit 2. Because each label is its own
+pair, `case A: case B: void;` and separate `case A: void; case B: void;` arms
+have one shape. A duplicate (program, version, procedure) number is also
+exit 2.
+
+Only named and inline structs and unions are targets of `recursive#k`, and
+only they count towards `k`; they are the nodes that open with `struct(` or
+`union(`. A typedef on the cycle emits no node, so it is expanded again until
+the cycle reaches the struct or union that closes it. Adding or removing a
+typedef on a cycle therefore changes nothing, while pointing at a different
+struct does. A cycle made of typedefs alone has no such node and is exit 2.
 
 - `procedures[].digest` is SHA-256 of `args + "\x00" + ret`, with `args` the
   argument shapes joined by `,` in declaration order and `void` arguments
@@ -197,12 +209,25 @@ discriminant. A duplicate (program, version, procedure) number is also exit 2.
 - `contractSpec` is SHA-256 of the shapes of every type declared in
   `contract_spec.x`, sorted as text and joined by `\n`.
 - `syscalls` is SHA-256 of the compact JSON encoding of
-  `{inputCount, typeMappings[], syscalls[]}` built from `syscalls.yaml`.
-  Covered: `syscall_input_count`; each type mapping as `{shape,
-  primitiveType}` sorted; each syscall's `number`, `returns` (default true),
-  `readOnly`, and `errors` (the numeric values of its `SyscallErrorCode`
-  codes, sorted); and each input and output as `{shape, spanArgument,
-  optional}` in order. A `shape` is a C scalar name (`uint32_t`, `bool`, ...)
+  `{inputCount, implicitErrors, typeMappings[], syscalls[]}` built from
+  `syscalls.yaml`, with keys in that order. Covered: `syscall_input_count`;
+  `implicitErrors`, the result codes every syscall can return without
+  listing them, as `{success, fault, noSyscall, readOnlyFrame}` holding the
+  numeric values of `kSyscallErrorCodeNone`, `kSyscallErrorCodeFault`,
+  `kSyscallErrorCodeNoSyscall` and `kSyscallErrorCodeInvalidSyscallInput`
+  (returned by a non-read-only syscall called from a read-only frame); each
+  type mapping as `{shape, primitiveType}` sorted; each syscall's `number`,
+  `returns` (default true), `readOnly`, and `errors` (the numeric values of
+  its `SyscallErrorCode` codes, sorted); and each input and output as
+  `{shape, spanArgument, optional, mode}` in order. `mode` is how the
+  argument crosses the boundary, decided as hogd's
+  `syscall_spec/gen_syscalls.py` does: `span` for a span argument, `value`
+  for a non-optional input whose `typename`, as written, is the `base_name`
+  of a type mapping with `primitive_type: true`, and `reference` otherwise
+  (every output, every optional argument). So swapping an input between two
+  types of one layout, of which only one is mapped as primitive, changes the
+  digest. The four implicit codes are found by those case names; a missing
+  one is exit 2. A `shape` is a C scalar name (`uint32_t`, `bool`, ...)
   as written, otherwise the digest shape of the declaration the type name
   resolves to (a leading `generated::` is dropped), so changing an argument
   type's layout changes the digest and renaming it does not. A type name that
@@ -212,5 +237,6 @@ discriminant. A duplicate (program, version, procedure) number is also exit 2.
   `description`, and `since_minor`; editing them changes nothing. Syscalls are
   sorted by number.
 - `transactionHash` and `syscalls` find their types by the names
-  `hogd.Transaction` and `hogd.SyscallErrorCode`, so renaming either fails
-  generation (exit 2) rather than being free.
+  `hogd.Transaction` and `hogd.SyscallErrorCode`, and the implicit result
+  codes by their case names, so renaming any of them fails generation
+  (exit 2) rather than being free.

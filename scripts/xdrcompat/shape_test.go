@@ -188,3 +188,123 @@ func TestShapeTypedefEnumDiscriminant(t *testing.T) {
 		t.Fatalf("got %s want %s", got, want)
 	}
 }
+
+// A typedef frame emits no shape node, so it must not count towards the depth
+// of a recursive reference. Without that, B.next pointing at A and B.next
+// pointing (through a typedef) at B both render as optional(recursive#1).
+func TestShapeRecursiveDepthCountsStructuralFrames(t *testing.T) {
+	toA := model(t, map[string]string{"a.x": "struct A { int x; B b; }; struct B { A *next; };"})
+	toB := model(t, map[string]string{"a.x": "struct A { int x; B b; }; typedef B *BPtr; struct B { BPtr next; };"})
+	x, err := toA.declShapeChecked("A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, err := toB.declShapeChecked("A")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x == y {
+		t.Fatalf("pointer to A and pointer to B hash alike: %s", x)
+	}
+	if want := "struct(int,struct(optional(recursive#1)))"; x != want {
+		t.Fatalf("got %s want %s", x, want)
+	}
+	if want := "struct(int,struct(optional(recursive#0)))"; y != want {
+		t.Fatalf("got %s want %s", y, want)
+	}
+}
+
+func TestShapeRecursiveStableUnderTypedefRename(t *testing.T) {
+	plain := model(t, map[string]string{"a.x": "struct L { int v; L *next; };"})
+	aliased := model(t, map[string]string{"a.x": "struct L { int v; Link *next; }; typedef L Link; typedef Link List;"})
+	x, err := plain.declShapeChecked("L")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, k := range []string{"L", "Link", "List"} {
+		y, err := aliased.declShapeChecked(k)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if x != y {
+			t.Fatalf("%s: %s != %s", k, y, x)
+		}
+	}
+}
+
+func TestShapeRejectsTypedefOnlyCycle(t *testing.T) {
+	m := model(t, map[string]string{"a.x": "typedef T2 *T1; typedef T1 *T2;"})
+	if s, err := m.declShapeChecked("T1"); err == nil {
+		t.Fatalf("expected an error, got %s", s)
+	}
+}
+
+func TestShapeUnionLabelsIndependentOfGrouping(t *testing.T) {
+	grouped := model(t, map[string]string{"a.x": "enum K { A = 0, B = 1, C = 2 }; union U switch (K k) { case A: case B: void; case C: int c; };"})
+	split := model(t, map[string]string{"a.x": "enum K { A = 0, B = 1, C = 2 }; union U switch (K k) { case B: void; case C: int c; case A: void; };"})
+	x, err := grouped.declShapeChecked("U")
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, err := split.declShapeChecked("U")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x != y {
+		t.Fatalf("%s != %s", x, y)
+	}
+	if want := "union(enum(0,1,2);0=>void,1=>void,2=>int)"; x != want {
+		t.Fatalf("got %s want %s", x, want)
+	}
+	// Moving a label to another arm still changes the shape.
+	moved := model(t, map[string]string{"a.x": "enum K { A = 0, B = 1, C = 2 }; union U switch (K k) { case A: void; case B: case C: int c; };"})
+	if z, _ := moved.declShapeChecked("U"); z == x {
+		t.Fatal("moving a label between arms did not change the shape")
+	}
+}
+
+func TestShapeUnionLabelsSortNumerically(t *testing.T) {
+	m := model(t, map[string]string{"a.x": "union U switch (int k) { case 10: int a; case 2: hyper b; case -1: void; default: void; };"})
+	got, err := m.declShapeChecked("U")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "union(int;-1=>void,2=>hyper,10=>int,default=>void)"; got != want {
+		t.Fatalf("got %s want %s", got, want)
+	}
+}
+
+func TestShapeRejectsDuplicateUnionLabel(t *testing.T) {
+	m := model(t, map[string]string{"a.x": "const ONE = 1; union U switch (int k) { case 1: int a; case ONE: hyper b; };"})
+	if s, err := m.declShapeChecked("U"); err == nil {
+		t.Fatalf("expected an error, got %s", s)
+	}
+}
+
+func TestShapeDigitSeparators(t *testing.T) {
+	a := model(t, map[string]string{"a.x": "const kMax = 2'000'000; struct S { opaque a<kMax>; };"})
+	b := model(t, map[string]string{"a.x": "struct S { opaque a<2000000>; };"})
+	x, err := a.declShapeChecked("S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if y := b.declShape("S"); x != y {
+		t.Fatalf("%s != %s", x, y)
+	}
+}
+
+func TestShapeTypedefBoolDiscriminant(t *testing.T) {
+	direct := model(t, map[string]string{"a.x": "union U switch (bool b) { case TRUE: int x; case FALSE: void; };"})
+	aliased := model(t, map[string]string{"a.x": "typedef bool Flag; typedef Flag Flag2; union U switch (Flag2 b) { case TRUE: int x; case FALSE: void; };"})
+	x, err := direct.declShapeChecked("U")
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, err := aliased.declShapeChecked("U")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x != y {
+		t.Fatalf("%s != %s", x, y)
+	}
+}

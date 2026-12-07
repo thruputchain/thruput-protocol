@@ -48,16 +48,16 @@ func sortedKeys[V any](m map[string]V) []string {
 	sort.Strings(o)
 	return o
 }
-func sortedIntKeys[V any](m map[int]V) []int {
-	o := make([]int, 0, len(m))
+func sortedIntKeys[K int | uint32, V any](m map[K]V) []K {
+	o := make([]K, 0, len(m))
 	for k := range m {
 		o = append(o, k)
 	}
-	sort.Ints(o)
+	sort.Slice(o, func(i, j int) bool { return o[i] < o[j] })
 	return o
 }
-func programsByNumber(m *Model) map[int]map[string]bool {
-	o := map[int]map[string]bool{}
+func programsByNumber(m *Model) map[uint32]map[string]bool {
+	o := map[uint32]map[string]bool{}
 	for _, p := range m.Programs {
 		if o[p.Number] == nil {
 			o[p.Number] = map[string]bool{}
