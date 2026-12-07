@@ -1186,7 +1186,7 @@
       "digest": "c97ca51c50c55de5d72dbb77659424eed14b00e6c2206e20ec01e0297a3cfb92"
     }
   ],
-  "syscalls": "4deb5dad3ca4f25b21175b64b6b92fa55e084719485c71d9389ef058ceaf4ec9",
-  "contractSpec": "1e2b240395de46cf1928baebc4f71b85547ddebcab74d2aaa655e494299e7b6f",
+  "syscalls": "e91647ae5a5650661cb73d8fec6723270d5fc0c33fad70f372e0e56dfca49335",
+  "contractSpec": "ec33d6a0c5c1a4c0173a8b38337fbb37d6b07c99480e114f2555cb7b2c4b768f",
   "transactionHash": "5bef7ba647a90d42285fa33228fdf074f93cb76a073a6766978f51a44fadedf1"
 }

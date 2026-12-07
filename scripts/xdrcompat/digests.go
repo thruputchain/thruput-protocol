@@ -27,8 +27,8 @@ const digestFormat = "thruput-program-digests-v1"
 // file and are not part of any digest.
 type ProcedureDigest struct {
 	Program     uint32 `json:"program"`
-	Version     int    `json:"version"`
-	Procedure   int    `json:"procedure"`
+	Version     uint32 `json:"version"`
+	Procedure   uint32 `json:"procedure"`
 	ProgramName string `json:"programName"`
 	Name        string `json:"name"`
 	Digest      string `json:"digest"`
@@ -100,7 +100,7 @@ func ComputeDigests(m *Model, syscallsYAML []byte) (*Digests, error) {
 	if _, ok := m.Structs[transactionTypeKey]; !ok {
 		return nil, fmt.Errorf("struct %s is not declared", transactionTypeKey)
 	}
-	tx, err := m.declShapeChecked(transactionTypeKey)
+	tx, err := m.declRefShapeChecked(declRef{kindStruct, transactionTypeKey})
 	if err != nil {
 		return nil, fmt.Errorf("%s: %w", transactionTypeKey, err)
 	}
@@ -113,8 +113,7 @@ func ComputeDigests(m *Model, syscallsYAML []byte) (*Digests, error) {
 func procedureDigests(m *Model) ([]ProcedureDigest, error) {
 	out := []ProcedureDigest{}
 	type wireKey struct {
-		program            uint32
-		version, procedure int
+		program, version, procedure uint32
 	}
 	seen := map[wireKey]string{}
 	for _, key := range sortedKeys(m.Programs) {
@@ -153,33 +152,35 @@ func procedureDigests(m *Model) ([]ProcedureDigest, error) {
 
 // contractSpecDigest hashes the shapes of every type declared in
 // contract_spec.x, sorted so that reordering declarations changes nothing.
+// Each declaration is hashed as itself, even where another file declares a
+// type of the same qualified name.
 func contractSpecDigest(m *Model) (string, error) {
-	var keys []string
-	add := func(k, file string) {
+	var refs []declRef
+	add := func(kind declKind, k, file string) {
 		if file == contractSpecFile {
-			keys = append(keys, k)
+			refs = append(refs, declRef{kind, k})
 		}
 	}
 	for k, d := range m.Structs {
-		add(k, d.Origin.Path)
+		add(kindStruct, k, d.Origin.Path)
 	}
 	for k, d := range m.Enums {
-		add(k, d.Origin.Path)
+		add(kindEnum, k, d.Origin.Path)
 	}
 	for k, d := range m.Unions {
-		add(k, d.Origin.Path)
+		add(kindUnion, k, d.Origin.Path)
 	}
 	for k, d := range m.Typedefs {
-		add(k, d.Origin.Path)
+		add(kindTypedef, k, d.Origin.Path)
 	}
-	if len(keys) == 0 {
+	if len(refs) == 0 {
 		return "", fmt.Errorf("no types are declared in %s", contractSpecFile)
 	}
-	shapes := make([]string, len(keys))
-	for i, k := range keys {
-		s, err := m.declShapeChecked(k)
+	shapes := make([]string, len(refs))
+	for i, r := range refs {
+		s, err := m.declRefShapeChecked(r)
 		if err != nil {
-			return "", fmt.Errorf("%s: %w", k, err)
+			return "", fmt.Errorf("%s: %w", r.key, err)
 		}
 		shapes[i] = s
 	}
@@ -192,14 +193,12 @@ func contractSpecDigest(m *Model) (string, error) {
 // the ones excluded from the digest, so that decoding with KnownFields fails
 // on a new key instead of silently leaving it out of the digest.
 //
-// Excluded as not ABI: syscall_api_version (a label for the contract, not the
-// layout), every name and description, since_minor, experimental, dot_zero_type
-// and rust_name.
+// syscall_api_version is covered: the host admits an RV32 artifact by it, so a
+// version bump that changes no layout still changes what the host accepts.
+// Excluded as not ABI: every name and description, since_minor, experimental,
+// dot_zero_type and rust_name.
 type syscallYAML struct {
-	APIVersion struct {
-		Major int `yaml:"major"`
-		Minor int `yaml:"minor"`
-	} `yaml:"syscall_api_version"`
+	APIVersion   *apiVersion   `yaml:"syscall_api_version"`
 	InputCount   int           `yaml:"syscall_input_count"`
 	TypeMappings []typeMapping `yaml:"type_mappings"`
 	Syscalls     []struct {
@@ -218,6 +217,11 @@ type syscallYAML struct {
 			Description string `yaml:"description"`
 		} `yaml:"errors"`
 	} `yaml:"syscalls"`
+}
+
+type apiVersion struct {
+	Major int `yaml:"major" json:"major"`
+	Minor int `yaml:"minor" json:"minor"`
 }
 
 type typeMapping struct {
@@ -292,6 +296,7 @@ type canonicalSyscall struct {
 }
 
 type canonicalSyscalls struct {
+	APIVersion     apiVersion         `json:"apiVersion"`
 	InputCount     int                `json:"inputCount"`
 	ImplicitErrors implicitErrors     `json:"implicitErrors"`
 	TypeMappings   []canonicalMapping `json:"typeMappings"`
@@ -299,22 +304,37 @@ type canonicalSyscalls struct {
 }
 
 // cPrimitive matches the C scalar names syscalls.yaml uses for primitive
-// arguments. They are the layout, so they are hashed as written.
+// arguments.
 var cPrimitive = regexp.MustCompile(`^(u?int(8|16|32|64|128)_t|bool)$`)
 
+// cScalarAsXDR maps the C scalars that are an XDR built-in to that built-in's
+// digest shape, so `uint32_t` and a typedef of `unsigned int` hash alike.
+// Every other C scalar has no XDR equivalent and is hashed as written.
+var cScalarAsXDR = map[string]string{
+	"int32_t":  "int",
+	"uint32_t": "unsigned int",
+	"int64_t":  "hyper",
+	"uint64_t": "unsigned hyper",
+}
+
 // argShape reduces a syscall argument's type name to its layout: a C scalar
-// as written, otherwise the digest shape of the declaration it names.
+// in its canonical form, otherwise the digest shape of the one declaration
+// the name resolves to from the root namespace.
 func argShape(m *Model, typename string) (string, error) {
 	if cPrimitive.MatchString(typename) {
+		if x, ok := cScalarAsXDR[typename]; ok {
+			return x, nil
+		}
 		return typename, nil
 	}
 	name := strings.TrimPrefix(typename, "generated::")
-	key, ok := m.lookup("", name)
-	if !ok || !m.hasType(key) {
-		return "", fmt.Errorf("syscalls.yaml: argument type %q does not resolve to one declaration", typename)
+	m.problems = nil
+	r, ok := m.resolveType(scope{}, name)
+	var s string
+	if ok {
+		s = m.digestDecl(r, nil)
 	}
-	s, err := m.declShapeChecked(key)
-	if err != nil {
+	if err := m.takeProblems(); err != nil {
 		return "", fmt.Errorf("syscalls.yaml: argument type %q: %w", typename, err)
 	}
 	return s, nil
@@ -357,7 +377,10 @@ func syscallsDigest(m *Model, src []byte) (string, error) {
 	if enum == nil {
 		return "", fmt.Errorf("enum %s is not declared", syscallErrorEnum)
 	}
-	c := canonicalSyscalls{InputCount: spec.InputCount}
+	if spec.APIVersion == nil {
+		return "", fmt.Errorf("syscalls.yaml: syscall_api_version is missing")
+	}
+	c := canonicalSyscalls{APIVersion: *spec.APIVersion, InputCount: spec.InputCount}
 	for _, ie := range implicitErrorNames {
 		raw, ok := enum.Cases[ie.name]
 		if !ok {
