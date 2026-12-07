@@ -1,0 +1,34 @@
+syscall_input_count: 7
+type_mappings:
+  - base_name: "uint32_t"
+    rust_name: "u32"
+    primitive_type: true
+  - base_name: "Address"
+    rust_name: "Address"
+syscalls:
+  - name: get_thing
+    number: 2
+    since_minor: 0
+    description: "Reads a thing."
+    inputs:
+      - name: key
+        typename: "Address"
+        description: "The key."
+    outputs:
+      - name: value
+        span_argument: true
+    errors:
+      - code: kSyscallErrorCodeFault
+        description: "Bad pointer."
+      - code: kSyscallErrorCodeNone
+        description: "Fine."
+  - name: first
+    number: 1
+    since_minor: 0
+    read_only: true
+    returns: false
+    description: "First."
+    inputs:
+      - name: n
+        typename: "uint32_t"
+        optional: true

@@ -143,3 +143,61 @@ go run . --repo ../.. --base BASE --head HEAD
 
 `--annotate` adds the GitHub workflow-command annotations on stderr, keeping
 stdout as the plain report; `ci-wrapper.sh` passes it and CI consumes both.
+
+## Program digests
+
+`program-digests.json` at the repository root records, per RPC procedure and
+for three type groups, a SHA-256 of the shape that crosses the wire. Components
+built on different protocol commits compare these to decide whether they
+exchange identical XDR. Regenerate it after any change to a `.x` file or to
+`syscalls.yaml`, from this directory:
+
+```console
+go run . digests --repo ../.. --out ../../program-digests.json
+go run . digests --repo ../.. --check ../../program-digests.json
+```
+
+`--check` exits 0 when the file matches, 1 when it is stale, 2 on any error.
+CI runs it. With neither flag the file is written to stdout.
+
+The file is `{format, procedures[], syscalls, contractSpec, transactionHash}`.
+`format` is `thruput-program-digests-v1`; changing how any digest is computed
+is a new format. Each procedure entry has the decimal `program`, `version` and
+`procedure` numbers, `programName`, `name` (both informational), and `digest`.
+Procedures are sorted by program, version, procedure. The input is the root
+`*.x` files less the deprecated variants the checker already excludes, so a
+program served only from an excluded file (Discovery v1) has no entry.
+
+A shape never contains a type, field, enum case or constant name. It is built
+from these forms, with children joined by `,`:
+
+| Form | Meaning |
+| --- | --- |
+| `int`, `unsigned hyper`, `string`, `opaque`, `void`, ... | built-in, as spelled |
+| `struct(a,b)` | fields in declaration order |
+| `enum(0,1,5)` | case values as decimals, sorted numerically |
+| `union(D;1=>a,2\|3=>b,default=>c)` | discriminant shape `D`, then arms sorted by text, labels as sorted decimals |
+| `optional(x)`, `fixed[N](x)`, `var<N>(x)` | `*`, `[N]`, `<N>`; `N` is the evaluated decimal, empty for an unbounded `<>` |
+| `recursive#k` | a reference to the declaration `k` levels up the enclosing stack |
+
+Typedefs are transparent. Constants and enum-case labels are resolved to
+integers, so `0x10`, `16` and a constant naming either agree. Anonymous inline
+structs, unions and enums are rendered in place. If a base type does not
+resolve to exactly one declaration, an enum value, array bound or union label
+does not evaluate to an integer, or a union label is not a case of its
+discriminant enum, generation fails with exit 2 instead of embedding the name.
+
+- `procedures[].digest` is SHA-256 of `args + "\x00" + ret`, with `args` the
+  argument shapes joined by `,` in declaration order and `void` arguments
+  dropped.
+- `transactionHash` is SHA-256 of the shape of `hogd.Transaction`.
+- `contractSpec` is SHA-256 of the shapes of every type declared in
+  `contract_spec.x`, sorted as text and joined by `\n`.
+- `syscalls` is SHA-256 of the compact JSON encoding of
+  `{inputCount, typeMappings[], syscalls[]}` built from `syscalls.yaml`.
+  `typeMappings` holds `{baseName, primitiveType}` sorted by name. Each
+  syscall holds `number`, `inputs` and `outputs` (`{typename, spanArgument,
+  optional}` in order), `returns` (default true), `readOnly`, and `errors`:
+  the numeric values of its `SyscallErrorCode` codes, sorted. Syscalls are
+  sorted by number. Names, descriptions and `since_minor` are excluded, so
+  editing them changes nothing; every other ABI field changes the digest.
