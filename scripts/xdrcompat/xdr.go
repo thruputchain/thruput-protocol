@@ -604,6 +604,33 @@ func (m *Model) constValue(ns, v string) string {
 	}
 	return cur
 }
+// shapeMode selects how much of a declaration the canonical form keeps.
+type shapeMode int
+
+const (
+	// shapeCompat is the compatibility checker's view: an enum is one 32-bit
+	// integer and a recursive reference carries the type's key.
+	shapeCompat shapeMode = iota
+	// shapeDigest is the digest view: names never appear, an enum lists its
+	// numeric case values, and a recursive reference is a depth index.
+	shapeDigest
+)
+
+// constInt evaluates a constant name or literal to an integer, following alias
+// chains and accepting decimal and hex spellings.
+func (m *Model) constInt(ns, name string) (int64, bool) {
+	n, err := strconv.ParseInt(m.constValue(ns, name), 0, 64)
+	return n, err == nil
+}
+
+// numeric renders v as a decimal integer when it evaluates to one, so two
+// spellings of one value compare equal; otherwise it returns the resolved text.
+func (m *Model) numeric(ns, v string) string {
+	if n, ok := m.constInt(ns, v); ok {
+		return strconv.FormatInt(n, 10)
+	}
+	return m.constValue(ns, v)
+}
 func suffixParts(s string) (string, string) {
 	if len(s) < 2 {
 		return "", s
@@ -611,9 +638,18 @@ func suffixParts(s string) (string, string) {
 	return s[:1], s[1 : len(s)-1]
 }
 func (m *Model) wireType(t TypeSpec, ns string, seen map[string]bool) string {
+	return m.shapeType(t, ns, sortedKeys(seen), shapeCompat)
+}
+func (m *Model) wireDecl(k string, seen map[string]bool) string {
+	return m.shapeDecl(k, sortedKeys(seen), shapeCompat)
+}
+
+// shapeType and shapeDecl carry the declaration stack as a slice so digest
+// mode can name a recursive reference by depth rather than by type name.
+func (m *Model) shapeType(t TypeSpec, ns string, stack []string, mode shapeMode) string {
 	b := t.Base
 	if k, ok := m.lookup(ns, b); ok && m.hasType(k) {
-		b = m.wireDecl(k, seen)
+		b = m.shapeDecl(k, stack, mode)
 	}
 	if t.Pointer {
 		b = "optional(" + b + ")"
@@ -621,7 +657,7 @@ func (m *Model) wireType(t TypeSpec, ns string, seen map[string]bool) string {
 	if t.Suffix != "" {
 		kind, bound := suffixParts(t.Suffix)
 		if bound != "" {
-			bound = m.constValue(ns, bound)
+			bound = m.numeric(ns, bound)
 		}
 		if kind == "[" {
 			b = "fixed[" + bound + "](" + b + ")"
@@ -631,36 +667,74 @@ func (m *Model) wireType(t TypeSpec, ns string, seen map[string]bool) string {
 	}
 	return b
 }
-func (m *Model) wireDecl(k string, seen map[string]bool) string {
-	if seen[k] {
-		return "recursive(" + k + ")"
+func (m *Model) shapeDecl(k string, stack []string, mode shapeMode) string {
+	for i, x := range stack {
+		if x == k {
+			if mode == shapeDigest {
+				return "recursive#" + strconv.Itoa(len(stack)-1-i)
+			}
+			return "recursive(" + k + ")"
+		}
 	}
-	n := map[string]bool{}
-	for x, v := range seen {
-		n[x] = v
-	}
-	n[k] = true
+	n := append(append([]string(nil), stack...), k)
 	if d := m.Typedefs[k]; d != nil {
-		return m.wireType(d.Type, d.Namespace, n)
+		return m.shapeType(d.Type, d.Namespace, n, mode)
 	}
 	if d := m.Structs[k]; d != nil {
 		p := make([]string, len(d.Fields))
 		for i, f := range d.Fields {
-			p[i] = m.wireType(f.Type, d.Namespace, n)
+			p[i] = m.shapeType(f.Type, d.Namespace, n, mode)
 		}
 		return "struct(" + strings.Join(p, ",") + ")"
 	}
 	if d := m.Enums[k]; d != nil {
-		// Every XDR enum is one 32-bit integer. Its cases constrain valid
-		// values (checked separately by R4) but do not add bytes to a use site.
-		return "enum"
+		// Every XDR enum is one 32-bit integer. In compat mode its cases
+		// constrain valid values (checked separately by R4) but add no bytes.
+		if mode == shapeCompat {
+			return "enum"
+		}
+		return "enum(" + strings.Join(m.enumValues(d), ",") + ")"
 	}
 	if d := m.Unions[k]; d != nil {
-		return m.wireUnion(d, n)
+		return m.shapeUnion(d, n, mode)
 	}
 	return k
 }
-func (m *Model) wireUnion(u *Union, seen map[string]bool) string {
+
+// enumValues lists an enum's case values sorted numerically; values that do
+// not evaluate sort after the numeric ones, as text.
+func (m *Model) enumValues(e *Enum) []string {
+	type val struct {
+		n  int64
+		ok bool
+		s  string
+	}
+	vs := make([]val, 0, len(e.Cases))
+	for _, raw := range e.Cases {
+		n, ok := m.constInt(e.Namespace, raw)
+		s := m.constValue(e.Namespace, raw)
+		if ok {
+			s = strconv.FormatInt(n, 10)
+		}
+		vs = append(vs, val{n, ok, s})
+	}
+	sort.Slice(vs, func(i, j int) bool {
+		a, b := vs[i], vs[j]
+		if a.ok != b.ok {
+			return a.ok
+		}
+		if a.ok && a.n != b.n {
+			return a.n < b.n
+		}
+		return a.s < b.s
+	})
+	out := make([]string, len(vs))
+	for i, v := range vs {
+		out[i] = v.s
+	}
+	return out
+}
+func (m *Model) shapeUnion(u *Union, stack []string, mode shapeMode) string {
 	var p []string
 	for _, a := range u.Arms {
 		l := make([]string, len(a.Labels))
@@ -668,24 +742,39 @@ func (m *Model) wireUnion(u *Union, seen map[string]bool) string {
 			l[i] = m.unionLabelValue(u, x)
 		}
 		sort.Strings(l)
-		p = append(p, strings.Join(l, "|")+"=>"+m.wireType(a.Field.Type, u.Namespace, seen))
+		p = append(p, strings.Join(l, "|")+"=>"+m.shapeType(a.Field.Type, u.Namespace, stack, mode))
 	}
 	if u.Default != nil {
-		p = append(p, "default=>"+m.wireType(u.Default.Type, u.Namespace, seen))
+		p = append(p, "default=>"+m.shapeType(u.Default.Type, u.Namespace, stack, mode))
 	}
 	sort.Strings(p)
-	return "union(" + m.wireType(u.Discriminant.Type, u.Namespace, seen) + ";" + strings.Join(p, ",") + ")"
+	return "union(" + m.shapeType(u.Discriminant.Type, u.Namespace, stack, mode) + ";" + strings.Join(p, ",") + ")"
 }
 func (m *Model) unionLabelValue(u *Union, value string) string {
 	value = m.constValue(u.Namespace, value)
 	if key, ok := m.lookup(u.Namespace, u.Discriminant.Type.Base); ok {
 		if enum := m.Enums[key]; enum != nil {
 			if enumValue, present := enum.Cases[value]; present {
-				return m.constValue(enum.Namespace, enumValue)
+				return m.numeric(enum.Namespace, enumValue)
 			}
 		}
 	}
-	return value
+	return m.numeric(u.Namespace, value)
+}
+
+// procShape is the digest-mode canonical form of a procedure's argument and
+// result types. Arguments are joined in declaration order.
+func (m *Model) procShape(p Proc, ns string) (args string, ret string) {
+	a := make([]string, len(p.Args))
+	for i, x := range p.Args {
+		a[i] = m.shapeType(x, ns, nil, shapeDigest)
+	}
+	return strings.Join(a, ","), m.shapeType(p.Ret, ns, nil, shapeDigest)
+}
+
+// declShape is the digest-mode canonical form of the declaration keyed key.
+func (m *Model) declShape(key string) string {
+	return m.shapeDecl(key, nil, shapeDigest)
 }
 func (m *Model) procWireSignature(p Proc, ns string) string {
 	a := make([]string, len(p.Args))
