@@ -9,6 +9,9 @@ struct Batch {
 };
 typedef Batch TxBatch;
 typedef Batch ItemBatch;
+enum FailCode { kFailCapacity = 1, kFailExpired = 3 };
+enum ExecCode { kExecOK = 0, kExecRejected = 2 };
+struct Outcome { unsigned int source; int error_code; };
 union Fetched switch (int status) {
 case 0:
   opaque blob<>;
@@ -21,6 +24,7 @@ program SchedGateway {
     Transaction sched_call(CallArgs, unsigned int) = 2;
     void sched_submit(TxBatch) = 3;
     Fetched sched_fetch(ItemBatch) = 4;
+    Outcome sched_outcome(void) = 5;
   } = 1;
 } = 0x7ee7aaaa;
 }

@@ -122,6 +122,11 @@ type Model struct {
 	// whose values are its bits (opaque-payloads.txt `bitset` entries).
 	// Digest mode only.
 	bitsets map[declRef]declRef
+
+	// codes maps, per struct or union, each integer field that holds a case
+	// of an enum to the enums whose values it may hold (opaque-payloads.txt
+	// `codes` entries). Digest mode only.
+	codes map[declRef]map[string][]declRef
 }
 
 func newModel() *Model {
@@ -1257,11 +1262,11 @@ func (m *Model) digestDeclCarrying(r declRef, stack []frame, via map[string]payl
 		}
 		return s
 	case kindStruct:
-		return m.digestStruct(m.Structs[r.key], sc, n, carry)
+		return m.digestStruct(m.Structs[r.key], sc, n, carry, m.codes[r])
 	case kindEnum:
 		return m.shapeEnum(m.Enums[r.key])
 	default:
-		return m.digestUnion(m.Unions[r.key], sc, n, carry)
+		return m.digestUnion(m.Unions[r.key], sc, n, carry, m.codes[r])
 	}
 }
 
@@ -1278,9 +1283,9 @@ func (m *Model) digestInline(d any, sc scope, stack []frame) string {
 		n := append(append([]frame(nil), stack...), f)
 		// An anonymous body has no name to list in the payload list.
 		if s, ok := d.(*Struct); ok {
-			return m.digestStruct(s, sc, n, nil)
+			return m.digestStruct(s, sc, n, nil, nil)
 		}
-		return m.digestUnion(d.(*Union), sc, n, nil)
+		return m.digestUnion(d.(*Union), sc, n, nil, nil)
 	case *Enum:
 		return m.shapeEnum(inlineEnum(d, sc))
 	}
@@ -1298,21 +1303,26 @@ func inlineEnum(e *Enum, sc scope) *Enum {
 
 // digestStruct renders a struct. carry lists the fields whose opaque bytes are
 // XDR of a declared type; each such field's shape is followed by
-// carrying(one|many,<shape of that type>).
-func (m *Model) digestStruct(d *Struct, sc scope, stack []frame, carry map[string]payload) string {
+// carrying(one|many,<shape of that type>). codes lists the integer fields that
+// hold a case of an enum; each such field's shape is followed by
+// codes(<shapes of those enums>).
+func (m *Model) digestStruct(d *Struct, sc scope, stack []frame, carry map[string]payload, codes map[string][]declRef) string {
 	p := make([]string, len(d.Fields))
 	for i, f := range d.Fields {
-		p[i] = m.digestField(f, sc, stack, carry)
+		p[i] = m.digestField(f, sc, stack, carry, codes)
 	}
 	return "struct(" + strings.Join(p, ",") + ")"
 }
 
 // digestField is the shape of a struct field or union arm, with what its
-// bytes carry when the payload list says.
-func (m *Model) digestField(f Field, sc scope, stack []frame, carry map[string]payload) string {
+// bytes carry, or the codes its integer holds, when the payload list says.
+func (m *Model) digestField(f Field, sc scope, stack []frame, carry map[string]payload, codes map[string][]declRef) string {
 	s := m.digestType(f.Type, sc, stack)
 	if p, ok := carry[f.Name]; ok && f.Name != "" {
 		s += m.carrying(p, stack)
+	}
+	if e, ok := codes[f.Name]; ok && f.Name != "" {
+		s += m.codesShape(e)
 	}
 	return s
 }
@@ -1393,7 +1403,7 @@ func (m *Model) enumValues(e *Enum) []string {
 // `case A: case B: void;` and separate `case A: void; case B: void;` arms,
 // which encode identically, have one shape. Pairs sort by label value, with
 // default last; a label value that appears twice is a digest problem.
-func (m *Model) digestUnion(u *Union, sc scope, stack []frame, carry map[string]payload) string {
+func (m *Model) digestUnion(u *Union, sc scope, stack []frame, carry map[string]payload, codes map[string][]declRef) string {
 	type pair struct {
 		n       int64
 		payload string
@@ -1402,7 +1412,7 @@ func (m *Model) digestUnion(u *Union, sc scope, stack []frame, carry map[string]
 	var ps []pair
 	seen := map[int64]bool{}
 	for _, a := range u.Arms {
-		payload := m.digestField(a.Field, sc, stack, carry)
+		payload := m.digestField(a.Field, sc, stack, carry, codes)
 		for _, x := range a.Labels {
 			n, ok := m.digestLabel(x, sc, enum, isBool)
 			if !ok {
@@ -1421,7 +1431,7 @@ func (m *Model) digestUnion(u *Union, sc scope, stack []frame, carry map[string]
 		p = append(p, strconv.FormatInt(x.n, 10)+"=>"+x.payload)
 	}
 	if u.Default != nil {
-		p = append(p, "default=>"+m.digestField(*u.Default, sc, stack, carry))
+		p = append(p, "default=>"+m.digestField(*u.Default, sc, stack, carry, codes))
 	}
 	return "union(" + m.digestType(u.Discriminant.Type, sc, stack) + ";" + strings.Join(p, ",") + ")"
 }

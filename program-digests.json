@@ -511,7 +511,7 @@
       "procedure": 101,
       "programName": "SchedulerCoord",
       "name": "schedcoord_lookup_transaction_outcomes",
-      "digest": "b89a225de051ac3866540e15bb9cbc05217b8d777fb58fc14f9bb8349ed78fe3"
+      "digest": "1096f7a9715f1805cd54a831c98de13bb57c90550f5f0411e3bf50a23a478303"
     },
     {
       "program": 2129107350,
@@ -679,7 +679,7 @@
       "procedure": 5,
       "programName": "SchedGateway",
       "name": "schedgateway_lookup_transaction_outcomes",
-      "digest": "b89a225de051ac3866540e15bb9cbc05217b8d777fb58fc14f9bb8349ed78fe3"
+      "digest": "1096f7a9715f1805cd54a831c98de13bb57c90550f5f0411e3bf50a23a478303"
     },
     {
       "program": 2129111722,

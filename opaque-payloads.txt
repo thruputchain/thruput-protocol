@@ -12,9 +12,15 @@
 # every digest that reaches the typedef. A bitset typedef that is not listed
 # is not covered; list every new one.
 #
+# Integer fields that hold a case of an enum: the shape of a listed field is
+# followed by the values of its enums, so renumbering a code, or adding one,
+# changes every digest that reaches the field. An enum-valued integer field
+# that is not listed is not covered; list every new one.
+#
 #   field <Owner>.<field> <InnerType> one|many
 #   span <Syscall>.<argument> <InnerType> one|many
 #   bitset <Typedef> <FlagEnum>
+#   codes <Owner>.<field> <Enum> [<Enum> ...]
 #
 # <Owner> and <InnerType> are qualified names (hogd.Contract), each naming
 # exactly one declaration. <Owner> is a struct, a union (the field is an arm),
@@ -24,8 +30,10 @@
 # element then carries the type). <Syscall> and <argument> are names in
 # syscalls.yaml, and the argument must be a span. `one` is a single encoding;
 # `many` is several encodings back to back. <Typedef> names exactly one
-# typedef of a built-in integer and <FlagEnum> exactly one enum. `#` starts a
-# comment.
+# typedef of a built-in integer and <FlagEnum> exactly one enum. The owner of a
+# `codes` entry is a struct or a union, its field a built-in integer (through
+# typedefs, or an array or optional of one), and each <Enum> exactly one enum;
+# their order is free. `#` starts a comment.
 
 # ParallelBatch is generic: its `xdr` holds back-to-back encodings of the item
 # type its typedef names (hogd base/xdr_util.h parallel_batch_to_t).
@@ -52,3 +60,8 @@ span MintAuthToken.serialized_auth_token hogd.AuthTokenNode one
 # has no flag enum; its width is bounded by kMaxSigners.
 bitset hogd.InvokeFlagSet hogd.InvokeFlag
 bitset hogd.StorageDeltaFlagSet hogd.StorageDeltaFlags
+
+# Enum-valued integers. error_code is an AuthErrorCode, a SchedulerErrorCode or
+# an ExecResult, as error_source says (sched_coord.x); thruput-tools names the
+# scheduler and executor codes in transaction status.
+codes hogd.SchedulerTransactionOutcome.error_code hogd.AuthErrorCode hogd.SchedulerErrorCode hogd.ExecResult

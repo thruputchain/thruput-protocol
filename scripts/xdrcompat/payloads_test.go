@@ -269,3 +269,81 @@ func TestBitsetListRejectsInvalidEntries(t *testing.T) {
 		})
 	}
 }
+
+// An integer field that holds a case of an enum is only an int on the wire,
+// so its shape cannot show which value means which code. The declared enums'
+// values are part of every digest that reaches the field: renumbering a code,
+// or adding one the receiver has never seen, changes it.
+func TestCodesEnumValuesAreHashed(t *testing.T) {
+	want := generate(t, digestRepo)
+	for _, c := range []struct{ name, from, to string }{
+		{"renumbered code", "kFailExpired = 3", "kFailExpired = 4"},
+		{"added code", "kFailExpired = 3", "kFailExpired = 3, kFailOther = 5"},
+		{"second enum renumbered", "kExecRejected = 2", "kExecRejected = 7"},
+	} {
+		got := generate(t, editFile(t, "sched.x", c.from, c.to))
+		if procDigest(t, got, "sched_outcome") == procDigest(t, want, "sched_outcome") {
+			t.Errorf("%s: the digest of the procedure that returns the code is unchanged", c.name)
+		}
+		if procDigest(t, got, "sched_ping") != procDigest(t, want, "sched_ping") {
+			t.Errorf("%s: a procedure that does not reach the field changed", c.name)
+		}
+	}
+	// Code names are not hashed, and neither is the order the enums are listed in.
+	if renamed := generate(t, editFile(t, "sched.x", "kFailCapacity", "kFailFull")); renamed != want {
+		t.Error("renaming a code changed the digests")
+	}
+	const entry = "codes hogd.Outcome.error_code hogd.FailCode hogd.ExecCode"
+	if swapped := generate(t, editFile(t, payloadsFile, entry, "codes hogd.Outcome.error_code hogd.ExecCode hogd.FailCode")); swapped != want {
+		t.Error("listing the enums in another order changed the digests")
+	}
+	// Without the entry the field is a bare int and the codes are not covered.
+	if bare := generate(t, editFile(t, payloadsFile, entry, "")); procDigest(t, bare, "sched_outcome") == procDigest(t, want, "sched_outcome") {
+		t.Error("removing the codes entry left the digest unchanged")
+	}
+}
+
+func TestCodesShape(t *testing.T) {
+	m := model(t, map[string]string{"a.x": "namespace n { enum A { X = 3, Y = 1 }; enum B { Z = 0 }; typedef int Code;" +
+		" struct S { unsigned int source; Code code; Code history<4>; };" +
+		" union U switch (int k) { case 0: unsigned int reason; default: void; }; }"})
+	if _, err := loadPayloads(m, []byte("codes n.S.code n.B n.A\ncodes n.S.history n.A\ncodes n.U.reason n.B\n")); err != nil {
+		t.Fatal(err)
+	}
+	for key, want := range map[string]string{
+		"n.S": "struct(unsigned int,intcodes(enum(0),enum(1,3)),var<4>(int)codes(enum(1,3)))",
+		"n.U": "union(int;0=>unsigned intcodes(enum(0)),default=>void)",
+	} {
+		got, err := m.declShapeChecked(key)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got != want {
+			t.Errorf("%s: got %s, want %s", key, got, want)
+		}
+	}
+}
+
+func TestCodesListRejectsInvalidEntries(t *testing.T) {
+	const entry = "codes hogd.Outcome.error_code hogd.FailCode hogd.ExecCode"
+	for _, c := range []struct{ name, to, want string }{
+		{"unknown owner", "codes hogd.Nope.error_code hogd.FailCode", "hogd.Nope"},
+		{"unknown field", "codes hogd.Outcome.nope hogd.FailCode", "nope"},
+		{"unknown enum", "codes hogd.Outcome.error_code hogd.Nope", "hogd.Nope"},
+		{"not an enum", "codes hogd.Outcome.error_code hogd.PingReply", "hogd.PingReply"},
+		{"field is not an integer", "codes hogd.Batch.xdr hogd.FailCode", "not an integer"},
+		{"field is an enum already", "codes hogd.SpecItem.kind hogd.FailCode", "not an integer"},
+		{"owner is a typedef", "codes hogd.TxBatch.counts hogd.FailCode", "hogd.TxBatch"},
+		{"enum listed twice", "codes hogd.Outcome.error_code hogd.FailCode hogd.FailCode", "twice"},
+		{"duplicate entry", entry + "\ncodes hogd.Outcome.error_code hogd.FailCode", "duplicate"},
+		{"no enum", "codes hogd.Outcome.error_code", "codes"},
+		{"no field", "codes hogd.Outcome hogd.FailCode", "must name one struct or union"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			code, _, errs := runDigestsCmd(t, "--repo", editFile(t, payloadsFile, entry, c.to))
+			if code != 2 || !strings.Contains(errs, c.want) {
+				t.Fatalf("exit %d: %s", code, errs)
+			}
+		})
+	}
+}
