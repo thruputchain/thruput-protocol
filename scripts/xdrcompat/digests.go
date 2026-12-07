@@ -147,11 +147,12 @@ func transactionHashDigest(m *Model) (string, error) {
 	return sha256Hex(strings.Join(shapes, "\n")), nil
 }
 
+type wireKey struct {
+	program, version, procedure uint32
+}
+
 func procedureDigests(m *Model) ([]ProcedureDigest, error) {
 	out := []ProcedureDigest{}
-	type wireKey struct {
-		program, version, procedure uint32
-	}
 	seen := map[wireKey]string{}
 	for _, key := range sortedKeys(m.Programs) {
 		prog := m.Programs[key]

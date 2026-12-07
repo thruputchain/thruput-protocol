@@ -798,6 +798,33 @@ func TestLoadGateUnionsBaseAndHead(t *testing.T) {
 	}
 }
 
+func TestProcedureGate(t *testing.T) {
+	d := gateRepo(t)
+	base := commitFile(t, d, gateFile, "gate-proc 0x10 1 6")
+	head := commitFile(t, d, gateFile, "gate-proc 16 1 7")
+	g, err := LoadGate(d, base, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const src = "program P { version V { int intro(int) = 6; int other(int) = 7; int sibling(int) = 8; } = 1; } = 16;"
+	for _, tc := range []struct {
+		old, new string
+		gated    bool
+	}{
+		{"intro(int)", "intro(hyper)", true},
+		{"int intro", "hyper intro", true},
+		{"intro(", "renamed(", true},
+		{"= 6", "= 9", true},
+		{"other(int)", "other(hyper)", true},
+		{"sibling(int)", "sibling(hyper)", false},
+	} {
+		a, b := pair(t, src, strings.Replace(src, tc.old, tc.new, 1))
+		if got := GatedCheck(g, a, b); len(got) != 1 || got[0].Gated != tc.gated {
+			t.Errorf("%s to %s: got %+v, want one finding with gated=%t", tc.old, tc.new, got, tc.gated)
+		}
+	}
+}
+
 func TestLoadGateRetiredComesFromHeadOnly(t *testing.T) {
 	d := gateRepo(t)
 	base := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 7\n")

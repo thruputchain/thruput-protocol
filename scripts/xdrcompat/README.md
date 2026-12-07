@@ -94,6 +94,10 @@ retired 0x20000000 1
   advisory (exit 1). Enums in a gated file are closed: a case added to an
   existing enum is a gated R4 finding. In other files an added case is not a
   finding.
+- `gate-proc <program-number> <version-number> <procedure-number>` gates
+  findings affecting this procedure, including signature changes, renames
+  and removal. The program number accepts hex or decimal. The version and
+  procedure numbers are decimal. Both revisions contribute procedure gates.
 - `retired <program-number> <version-number>`: an interface version that was
   removed on purpose. The program number is hex (`0x20000000`) or decimal. It
   is a number, not a name, because two programs can share a short name. The R7
