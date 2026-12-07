@@ -21,6 +21,7 @@
 #   span <Syscall>.<argument> <InnerType> one|many
 #   bitset <Typedef> <FlagEnum>
 #   codes <Owner>.<field> <Enum> [<Enum> ...]
+#   codes syscall:<Syscall>.<argument> <Enum> [<Enum> ...]
 #
 # <Owner> and <InnerType> are qualified names (hogd.Contract), each naming
 # exactly one declaration. <Owner> is a struct, a union (the field is an arm),
@@ -65,3 +66,5 @@ bitset hogd.StorageDeltaFlagSet hogd.StorageDeltaFlags
 # an ExecResult, as error_source says (sched_coord.x); thruput-tools names the
 # scheduler and executor codes in transaction status.
 codes hogd.SchedulerTransactionOutcome.error_code hogd.AuthErrorCode hogd.SchedulerErrorCode hogd.ExecResult
+codes syscall:VerifySignature.scheme hogd.CryptographicScheme
+codes syscall:ChangePublicKeyRegistration.key_scheme hogd.CryptographicScheme

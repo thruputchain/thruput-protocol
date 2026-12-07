@@ -103,7 +103,7 @@ func sha256Hex(parts ...string) string {
 // ComputeDigests derives every digest from the model, the syscall spec and
 // the opaque payload list.
 func ComputeDigests(m *Model, syscallsYAML, payloads []byte) (*Digests, error) {
-	spans, err := loadPayloads(m, payloads)
+	arguments, err := loadPayloads(m, payloads)
 	if err != nil {
 		return nil, err
 	}
@@ -111,7 +111,7 @@ func ComputeDigests(m *Model, syscallsYAML, payloads []byte) (*Digests, error) {
 	if err != nil {
 		return nil, err
 	}
-	sys, err := syscallsDigest(m, syscallsYAML, spans)
+	sys, err := syscallsDigest(m, syscallsYAML, arguments)
 	if err != nil {
 		return nil, err
 	}
@@ -456,9 +456,9 @@ func argShape(m *Model, typename string) (string, error) {
 
 // canonicalArgs canonicalizes a syscall's inputs (input true) or outputs.
 // primitive holds the base_names whose type mapping sets primitive_type; like
-// hogd, it is matched against the typename as written. carried holds, by
-// argument name, what the payload list says a span argument carries.
-func canonicalArgs(m *Model, args []syscallArg, input bool, primitive map[string]bool, carried map[string]payload) ([]canonicalArg, error) {
+// hogd, it is matched against the typename as written. annotations holds, by
+// argument name, its declared payload or code enums.
+func canonicalArgs(m *Model, args []syscallArg, input bool, primitive map[string]bool, annotations map[string]argumentAnnotation) ([]canonicalArg, error) {
 	out := []canonicalArg{}
 	for _, a := range args {
 		if !a.SpanArgument && a.Typename == "" {
@@ -480,12 +480,22 @@ func canonicalArgs(m *Model, args []syscallArg, input bool, primitive map[string
 				return nil, err
 			}
 		}
-		if p, ok := carried[a.Name]; ok {
+		annotation := annotations[a.Name]
+		if annotation.codes != nil {
+			if a.SpanArgument || !(bitsetBases[shape] || (cPrimitive.MatchString(shape) && shape != "bool")) {
+				return nil, fmt.Errorf("argument %q with codes must be an integer", a.Name)
+			}
+			shape += m.codesShape(annotation.codes)
+			if err := m.takeProblems(); err != nil {
+				return nil, fmt.Errorf("argument %q codes: %w", a.Name, err)
+			}
+		}
+		if p := annotation.carried; p != nil {
 			if !a.SpanArgument {
 				return nil, fmt.Errorf("%s: argument %q is listed as carrying a type but is not a span", payloadsFile, a.Name)
 			}
 			m.problems = nil
-			c := m.carrying(p, nil)
+			c := m.carrying(*p, nil)
 			if err := m.takeProblems(); err != nil {
 				return nil, fmt.Errorf("argument %q carries %s: %w", a.Name, p.inner.key, err)
 			}
@@ -496,7 +506,7 @@ func canonicalArgs(m *Model, args []syscallArg, input bool, primitive map[string
 	return out, nil
 }
 
-func syscallsDigest(m *Model, src []byte, spans map[spanKey]payload) (string, error) {
+func syscallsDigest(m *Model, src []byte, arguments map[argumentKey]argumentAnnotation) (string, error) {
 	var spec syscallYAML
 	dec := yaml.NewDecoder(bytes.NewReader(src))
 	dec.KnownFields(true)
@@ -549,22 +559,22 @@ func syscallsDigest(m *Model, src []byte, spans map[spanKey]payload) (string, er
 		return !a.PrimitiveType && b.PrimitiveType
 	})
 
-	// Span entries name a syscall and argument by name; each must name
+	// Argument annotations name a syscall and argument by name; each must name
 	// exactly one argument of exactly one syscall.
-	carried := map[string]map[string]payload{}
-	for k, p := range spans {
-		if carried[k.syscall] == nil {
-			carried[k.syscall] = map[string]payload{}
+	annotations := map[string]map[string]argumentAnnotation{}
+	for k, p := range arguments {
+		if annotations[k.syscall] == nil {
+			annotations[k.syscall] = map[string]argumentAnnotation{}
 		}
-		carried[k.syscall][k.arg] = p
+		annotations[k.syscall][k.arg] = p
 	}
 	named := map[string]int{}
 	for _, s := range spec.Syscalls {
 		named[s.Name]++
 	}
-	for _, k := range sortedSpanKeys(spans) {
+	for _, k := range sortedArgumentKeys(arguments) {
 		if named[k.syscall] != 1 {
-			return "", fmt.Errorf("%s: span %s.%s: %d syscalls are named %q, want 1", payloadsFile, k.syscall, k.arg, named[k.syscall], k.syscall)
+			return "", fmt.Errorf("%s: argument %s.%s: %d syscalls are named %q, want 1", payloadsFile, k.syscall, k.arg, named[k.syscall], k.syscall)
 		}
 	}
 
@@ -578,16 +588,16 @@ func syscallsDigest(m *Model, src []byte, spans map[spanKey]payload) (string, er
 		for _, a := range append(append([]syscallArg{}, s.Inputs...), s.Outputs...) {
 			args[a.Name]++
 		}
-		for _, arg := range sortedKeys(carried[s.Name]) {
+		for _, arg := range sortedKeys(annotations[s.Name]) {
 			if args[arg] != 1 {
-				return "", fmt.Errorf("%s: span %s.%s: syscall %s has %d arguments named %q, want 1", payloadsFile, s.Name, arg, s.Name, args[arg], arg)
+				return "", fmt.Errorf("%s: argument %s.%s: syscall %s has %d arguments named %q, want 1", payloadsFile, s.Name, arg, s.Name, args[arg], arg)
 			}
 		}
-		ins, err := canonicalArgs(m, s.Inputs, true, primitive, carried[s.Name])
+		ins, err := canonicalArgs(m, s.Inputs, true, primitive, annotations[s.Name])
 		if err != nil {
 			return "", fmt.Errorf("syscall %d: %w", s.Number, err)
 		}
-		outs, err := canonicalArgs(m, s.Outputs, false, primitive, carried[s.Name])
+		outs, err := canonicalArgs(m, s.Outputs, false, primitive, annotations[s.Name])
 		if err != nil {
 			return "", fmt.Errorf("syscall %d: %w", s.Number, err)
 		}

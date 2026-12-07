@@ -26,8 +26,12 @@ func (p payload) multiplicity() string {
 	return "one"
 }
 
-// spanKey names a syscall argument by the syscall's name and the argument's.
-type spanKey struct{ syscall, arg string }
+type argumentKey struct{ syscall, arg string }
+
+type argumentAnnotation struct {
+	carried *payload
+	codes   []declRef
+}
 
 // carrying renders the type a listed field or span carries, appended to its
 // own shape. stack is the enclosing declaration stack, so a carried type that
@@ -36,14 +40,14 @@ func (m *Model) carrying(p payload, stack []frame) string {
 	return "carrying(" + p.multiplicity() + "," + m.digestDecl(p.inner, stack) + ")"
 }
 
-// loadPayloads parses the payload list into m.carriers and returns the span
-// entries, which syscallsDigest checks against syscalls.yaml. Every field
+// loadPayloads records XDR annotations and returns syscall argument
+// annotations, which syscallsDigest checks against syscalls.yaml. Every field
 // entry is checked here, whether or not a digest reaches it.
-func loadPayloads(m *Model, src []byte) (map[spanKey]payload, error) {
+func loadPayloads(m *Model, src []byte) (map[argumentKey]argumentAnnotation, error) {
 	m.carriers = map[declRef]map[string]payload{}
 	m.bitsets = map[declRef]declRef{}
 	m.codes = map[declRef]map[string][]declRef{}
-	spans := map[spanKey]payload{}
+	arguments := map[argumentKey]argumentAnnotation{}
 	// claimed maps each listed struct or union field to the entry that lists
 	// it, so one field cannot be listed both directly and through a typedef.
 	claimed := map[declRef]map[string]string{}
@@ -71,6 +75,18 @@ func loadPayloads(m *Model, src []byte) (map[spanKey]payload, error) {
 			return nil, fmt.Errorf("%s: %q is not <name>.<member>", where, w[1])
 		}
 		owner, member := w[1][:dot], w[1][dot+1:]
+		if isCodes && strings.HasPrefix(owner, "syscall:") {
+			key := argumentKey{strings.TrimPrefix(owner, "syscall:"), member}
+			if _, dup := arguments[key]; dup {
+				return nil, fmt.Errorf("%s: duplicate entry for %s", where, w[1])
+			}
+			refs, err := m.codeEnums(w[2:])
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", where, err)
+			}
+			arguments[key] = argumentAnnotation{codes: refs}
+			continue
+		}
 		if isCodes {
 			if err := m.addFieldCodes(owner, member, w[2:]); err != nil {
 				return nil, fmt.Errorf("%s: %w", where, err)
@@ -91,18 +107,18 @@ func loadPayloads(m *Model, src []byte) (map[spanKey]payload, error) {
 		}
 		p.inner = inner[0]
 		if w[0] == "span" {
-			k := spanKey{owner, member}
-			if _, dup := spans[k]; dup {
+			k := argumentKey{owner, member}
+			if _, dup := arguments[k]; dup {
 				return nil, fmt.Errorf("%s: duplicate entry for span %s", where, w[1])
 			}
-			spans[k] = p
+			arguments[k] = argumentAnnotation{carried: &p}
 			continue
 		}
 		if err := m.addFieldPayload(owner, member, p, claimed); err != nil {
 			return nil, fmt.Errorf("%s: %w", where, err)
 		}
 	}
-	return spans, nil
+	return arguments, nil
 }
 
 // bitsetBases are the built-in integers a bitset typedef may name.
@@ -152,24 +168,32 @@ func (m *Model) addFieldCodes(owner, member string, enums []string) error {
 	if _, dup := m.codes[r][member]; dup {
 		return fmt.Errorf("duplicate codes entry for field %s.%s", owner, member)
 	}
-	var refs []declRef
-	for _, name := range enums {
-		e := m.declsNamed(name)
-		if len(e) != 1 || e[0].kind != kindEnum {
-			return fmt.Errorf("code enum %q of field %s.%s must name one enum", name, owner, member)
-		}
-		for _, prev := range refs {
-			if prev == e[0] {
-				return fmt.Errorf("code enum %q is listed twice for field %s.%s", name, owner, member)
-			}
-		}
-		refs = append(refs, e[0])
+	refs, err := m.codeEnums(enums)
+	if err != nil {
+		return err
 	}
 	if m.codes[r] == nil {
 		m.codes[r] = map[string][]declRef{}
 	}
 	m.codes[r][member] = refs
 	return nil
+}
+
+func (m *Model) codeEnums(enums []string) ([]declRef, error) {
+	var refs []declRef
+	for _, name := range enums {
+		e := m.declsNamed(name)
+		if len(e) != 1 || e[0].kind != kindEnum {
+			return nil, fmt.Errorf("code enum %q must name one enum", name)
+		}
+		for _, prev := range refs {
+			if prev == e[0] {
+				return nil, fmt.Errorf("code enum %q is listed twice", name)
+			}
+		}
+		refs = append(refs, e[0])
+	}
+	return refs, nil
 }
 
 // codesShape renders the values an integer field may hold: the shapes of its
@@ -317,8 +341,8 @@ func (m *Model) isInteger(t TypeSpec, sc scope, seen map[declRef]bool) bool {
 	return m.isInteger(m.Typedefs[r.key].Type, m.declScope(r), seen)
 }
 
-func sortedSpanKeys(m map[spanKey]payload) []spanKey {
-	out := make([]spanKey, 0, len(m))
+func sortedArgumentKeys(m map[argumentKey]argumentAnnotation) []argumentKey {
+	out := make([]argumentKey, 0, len(m))
 	for k := range m {
 		out = append(out, k)
 	}
