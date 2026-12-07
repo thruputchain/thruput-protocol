@@ -7,6 +7,7 @@ import (
 )
 
 type Finding struct {
+	procedures []wireKey
 	Rule       string `json:"rule"`
 	Subject    string `json:"subject"`
 	Detail     string `json:"detail"`
@@ -48,16 +49,16 @@ func sortedKeys[V any](m map[string]V) []string {
 	sort.Strings(o)
 	return o
 }
-func sortedIntKeys[V any](m map[int]V) []int {
-	o := make([]int, 0, len(m))
+func sortedIntKeys[K int | uint32, V any](m map[K]V) []K {
+	o := make([]K, 0, len(m))
 	for k := range m {
 		o = append(o, k)
 	}
-	sort.Ints(o)
+	sort.Slice(o, func(i, j int) bool { return o[i] < o[j] })
 	return o
 }
-func programsByNumber(m *Model) map[int]map[string]bool {
-	o := map[int]map[string]bool{}
+func programsByNumber(m *Model) map[uint32]map[string]bool {
+	o := map[uint32]map[string]bool{}
 	for _, p := range m.Programs {
 		if o[p.Number] == nil {
 			o[p.Number] = map[string]bool{}
@@ -164,13 +165,100 @@ func stableMatches[T any](base, head map[string]T, meta func(T) (string, string)
 	return out
 }
 
+func versionKeys(program uint32, v *Version) []wireKey {
+	var keys []wireKey
+	for _, pn := range sortedIntKeys(v.Procs) {
+		keys = append(keys, wireKey{program, v.Number, pn})
+	}
+	return keys
+}
+
+func programKeys(p *Program) []wireKey {
+	var keys []wireKey
+	for _, vn := range sortedIntKeys(p.Versions) {
+		keys = append(keys, versionKeys(p.Number, p.Versions[vn])...)
+	}
+	return keys
+}
+
+// enumProcedures indexes named enums reached through procedure signatures.
+// Use a local model view so unresolved compatibility types leave no digest diagnostics.
+func enumProcedures(m Model) map[string][]wireKey {
+	m.problems = nil
+	index := make(map[string][]wireKey)
+	for _, p := range m.Programs {
+		for _, v := range p.Versions {
+			for n, proc := range v.Procs {
+				seen := make(map[declRef]bool)
+				sc := scope{p.Namespace, proc.Origin.Path}
+				m.visitType(proc.Ret, sc, seen)
+				for _, arg := range proc.Args {
+					m.visitType(arg, sc, seen)
+				}
+				for r := range seen {
+					if r.kind == kindEnum {
+						index[r.key] = append(index[r.key], wireKey{p.Number, v.Number, n})
+					}
+				}
+			}
+		}
+	}
+	return index
+}
+
+func (m *Model) visitType(t TypeSpec, sc scope, seen map[declRef]bool) {
+	body := t.Inline
+	if body == nil {
+		if isPrimitive(t.Base) {
+			return
+		}
+		r, ok := m.resolveType(sc, t.Base)
+		if !ok || seen[r] {
+			return
+		}
+		seen[r] = true
+		sc = m.declScope(r)
+		switch r.kind {
+		case kindTypedef:
+			m.visitType(m.Typedefs[r.key].Type, sc, seen)
+			return
+		case kindStruct:
+			body = m.Structs[r.key]
+		case kindUnion:
+			body = m.Unions[r.key]
+		}
+	}
+	switch d := body.(type) {
+	case *Struct:
+		for _, f := range d.Fields {
+			m.visitType(f.Type, sc, seen)
+		}
+	case *Union:
+		m.visitType(d.Discriminant.Type, sc, seen)
+		for _, arm := range d.Arms {
+			m.visitType(arm.Field.Type, sc, seen)
+		}
+		if d.Default != nil {
+			m.visitType(d.Default.Type, sc, seen)
+		}
+	}
+}
+
 func Check(base, head *Model) []Finding {
+	return check(base, head, nil)
+}
+
+func check(base, head *Model, g *Gate) []Finding {
 	var out []Finding
 	bbn, hbn := programsByNumber(base), programsByNumber(head)
 	for _, num := range sortedIntKeys(hbn) {
 		added := difference(hbn[num], bbn[num])
 		if len(hbn[num]) > 1 && len(added) > 0 {
-			out = append(out, Finding{Rule: "R8", Subject: fmt.Sprintf("program number 0x%x", num), Detail: "new owner(s) " + strings.Join(added, ", ") + " make the owner set: " + strings.Join(sortedKeys(hbn[num]), ", "), Remedy: "program numbers identify a service on the wire; allocate a distinct number (two versions of one program may share it)", HeadOrigin: programOrigins(head, sortedKeys(hbn[num]))})
+			var keys []wireKey
+			for _, name := range sortedKeys(hbn[num]) {
+				keys = append(keys, programKeys(head.Programs[name])...)
+			}
+			out = append(out, Finding{procedures: keys, Rule: "R8", Subject: fmt.Sprintf("program number 0x%x", num), Detail: "new owner(s) " + strings.Join(added, ", ") + " make the owner set: " + strings.Join(sortedKeys(hbn[num]), ", "), Remedy: "program numbers identify a service on the wire; allocate a distinct number (two versions of one program may share it)", HeadOrigin: programOrigins(head, sortedKeys(hbn[num]))})
 		}
 	}
 
@@ -179,37 +267,37 @@ func Check(base, head *Model) []Finding {
 		p := base.Programs[bk]
 		hk, ok := pm[bk]
 		if !ok {
-			out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("program %s (0x%x)", p.Name, p.Number), Detail: "program was deleted outright", Remedy: "deprecate across a release before removing; peers still call it", BaseOrigin: allOrigins(p)})
+			out = append(out, Finding{procedures: programKeys(p), Rule: "R7", Subject: fmt.Sprintf("program %s (0x%x)", p.Name, p.Number), Detail: "program was deleted outright", Remedy: "deprecate across a release before removing; peers still call it", BaseOrigin: allOrigins(p)})
 			continue
 		}
 		np := head.Programs[hk]
 		if np.Number != p.Number {
-			out = append(out, Finding{Rule: "R8", Subject: "program " + p.Name, Detail: fmt.Sprintf("renumbered 0x%x -> 0x%x", p.Number, np.Number), Remedy: "program numbers are permanent; peers dial the old number", BaseOrigin: allOrigins(p), HeadOrigin: allOrigins(np)})
+			out = append(out, Finding{procedures: append(programKeys(p), programKeys(np)...), Rule: "R8", Subject: "program " + p.Name, Detail: fmt.Sprintf("renumbered 0x%x -> 0x%x", p.Number, np.Number), Remedy: "program numbers are permanent; peers dial the old number", BaseOrigin: allOrigins(p), HeadOrigin: allOrigins(np)})
 		}
 		for _, vn := range sortedIntKeys(p.Versions) {
 			v := p.Versions[vn]
 			nv, ok := np.Versions[vn]
 			if !ok {
-				out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("%s version %s (=%d)", p.Name, v.Name, vn), Detail: "interface version was removed", Remedy: "serve version N alongside N+1 until peers have migrated", BaseOrigin: v.Origin.Path, Program: p.Name, ProgramNumber: uint32(p.Number), Version: uint32(vn)})
+				out = append(out, Finding{procedures: versionKeys(p.Number, v), Rule: "R7", Subject: fmt.Sprintf("%s version %s (=%d)", p.Name, v.Name, vn), Detail: "interface version was removed", Remedy: "serve version N alongside N+1 until peers have migrated", BaseOrigin: v.Origin.Path, Program: p.Name, ProgramNumber: uint32(p.Number), Version: uint32(vn)})
 				continue
 			}
 			for _, pn := range sortedIntKeys(v.Procs) {
 				pr := v.Procs[pn]
 				npr, ok := nv.Procs[pn]
 				if !ok {
-					out = append(out, Finding{Rule: "R2", Subject: fmt.Sprintf("%s.%s proc %d (%s)", p.Name, v.Name, pn, pr.Name), Detail: "procedure number was removed", Remedy: "leave retired numbers reserved; never reuse them", BaseOrigin: pr.Origin.Path})
+					out = append(out, Finding{procedures: []wireKey{{p.Number, vn, pn}}, Rule: "R2", Subject: fmt.Sprintf("%s.%s proc %d (%s)", p.Name, v.Name, pn, pr.Name), Detail: "procedure number was removed", Remedy: "leave retired numbers reserved; never reuse them", BaseOrigin: pr.Origin.Path})
 					continue
 				}
 				switch {
 				case npr.Name != pr.Name:
-					out = append(out, Finding{Rule: "R2", Subject: fmt.Sprintf("%s.%s proc %d", p.Name, v.Name, pn), Detail: fmt.Sprintf("number reused: %s -> %s", pr.Name, npr.Name), Remedy: "allocate a new procedure number instead", BaseOrigin: pr.Origin.Path, HeadOrigin: npr.Origin.Path})
+					out = append(out, Finding{procedures: []wireKey{{p.Number, vn, pn}, {np.Number, vn, pn}}, Rule: "R2", Subject: fmt.Sprintf("%s.%s proc %d", p.Name, v.Name, pn), Detail: fmt.Sprintf("number reused: %s -> %s", pr.Name, npr.Name), Remedy: "allocate a new procedure number instead", BaseOrigin: pr.Origin.Path, HeadOrigin: npr.Origin.Path})
 				case base.procWireSignature(pr, p.Namespace) != head.procWireSignature(npr, np.Namespace):
 					oldSignature, newSignature := pr.Signature(), npr.Signature()
 					if oldSignature == newSignature {
 						oldSignature = base.resolvedProcSignature(pr, p.Namespace)
 						newSignature = head.resolvedProcSignature(npr, np.Namespace)
 					}
-					out = append(out, Finding{Rule: "R1", Subject: fmt.Sprintf("%s.%s proc %d (%s)", p.Name, v.Name, pn, pr.Name), Detail: fmt.Sprintf("signature changed\n         was: %s\n         now: %s", oldSignature, newSignature), Remedy: fmt.Sprintf("same number with a new layout is a SILENT break. Add a new procedure number, or declare %s version %d (R6).", p.Name, vn+1), BaseOrigin: pr.Origin.Path, HeadOrigin: npr.Origin.Path})
+					out = append(out, Finding{procedures: []wireKey{{p.Number, vn, pn}, {np.Number, vn, pn}}, Rule: "R1", Subject: fmt.Sprintf("%s.%s proc %d (%s)", p.Name, v.Name, pn, pr.Name), Detail: fmt.Sprintf("signature changed\n         was: %s\n         now: %s", oldSignature, newSignature), Remedy: fmt.Sprintf("same number with a new layout is a SILENT break. Add a new procedure number, or declare %s version %d (R6).", p.Name, vn+1), BaseOrigin: pr.Origin.Path, HeadOrigin: npr.Origin.Path})
 				}
 			}
 		}
@@ -232,17 +320,34 @@ func Check(base, head *Model) []Finding {
 		}
 	}
 
+	baseProcs, headProcs := enumProcedures(*base), enumProcedures(*head)
 	em := stableMatches(base.Enums, head.Enums, func(d *Enum) (string, string) { return d.Name, d.Origin.Path })
 	for _, bk := range sortedKeys(em) {
 		a, b := base.Enums[bk], head.Enums[em[bk]]
+		keys := append(baseProcs[bk], headProcs[em[bk]]...)
+		f := Finding{procedures: keys, Rule: "R4", Subject: "enum " + a.Name,
+			BaseOrigin: a.Origin.Path, HeadOrigin: b.Origin.Path}
 		for _, c := range sortedKeys(a.Cases) {
 			ov := base.constValue(a.Namespace, a.Cases[c])
 			raw, present := b.Cases[c]
 			nv := head.constValue(b.Namespace, raw)
 			if !present {
-				out = append(out, Finding{Rule: "R4", Subject: "enum " + a.Name, Detail: fmt.Sprintf("case %s = %s was removed", c, ov), Remedy: "enum cases are append-only; retired names stay declared", BaseOrigin: a.Origin.Path, HeadOrigin: b.Origin.Path})
+				f.Detail = fmt.Sprintf("case %s = %s was removed", c, ov)
+				f.Remedy = "enum cases are append-only; retired names stay declared"
+				out = append(out, f)
 			} else if nv != ov {
-				out = append(out, Finding{Rule: "R4", Subject: "enum " + a.Name, Detail: fmt.Sprintf("case %s renumbered %s -> %s", c, ov, nv), Remedy: "never renumber an existing case; append a new one", BaseOrigin: a.Origin.Path, HeadOrigin: b.Origin.Path})
+				f.Detail = fmt.Sprintf("case %s renumbered %s -> %s", c, ov, nv)
+				f.Remedy = "never renumber an existing case; append a new one"
+				out = append(out, f)
+			}
+		}
+		if g != nil && g.matches(f) {
+			for _, c := range sortedKeys(b.Cases) {
+				if _, present := a.Cases[c]; !present {
+					f.Detail = fmt.Sprintf("case %s = %s was added to a closed enum", c, head.constValue(b.Namespace, b.Cases[c]))
+					f.Remedy = "add the value in a new program version"
+					out = append(out, f)
+				}
 			}
 		}
 	}

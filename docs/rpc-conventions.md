@@ -23,17 +23,17 @@ allocations as they are, including the odd ones.
 | `0x2233cccc` | Repair | 1, 2 | `repair_deprecated.x` (v1), `repair.x` (v2) | — | no | — |
 | `0x3eef0505` | Discovery | 1 | `discovery_deprecated.x` | chuckd | no | — |
 | `0x3eef0707` | Discovery | 2 | `discovery.x` | — | no | — |
-| `0x4321aaaa` | IndexerBlockExplorer | 1 | `indexer.x` | indexer | no | — |
+| `0x4321aaaa` | IndexerBlockExplorer | 1 | `indexer.x` | indexer | intro only | — |
 | `0x4321aaac` | EventIndexer | 1 | `indexer.x` | event server | no | — |
 | `0x4321abcd` | Catchup | 1 | `catchup.x` | — | no | — |
-| `0x44424757` | DbGateway | 1 | `db_gateway.x` | DB | no | — |
-| `0x56475759` | ViewGateway | 1 | `view_gateway.x` | executor | no | — |
+| `0x44424757` | DbGateway | 1 | `db_gateway.x` | DB | intro only | — |
+| `0x56475759` | ViewGateway | 1 | `view_gateway.x` | executor | intro only | — |
 | `0x76671111` | SchedulerCoord | 1 | `sched_coord.x` | scheduler | no | — |
 | `0x7ee79996` | SchedEvent | 1 | `sched_event.x` | — | no | — |
 | `0x7ee79997` | SchedExec | 1 | `sched_exec.x` | — | no | — |
 | `0x7ee79998` | SchedDb | 1 | `sched_db.x` | — | no | — |
 | `0x7ee79999` | ExecutorSched | 1 | `exec_sched.x` | — | no | — |
-| `0x7ee7aaaa` | SchedGateway | 1 | `sched_gateway.x` | scheduler | no | — |
+| `0x7ee7aaaa` | SchedGateway | 1 | `sched_gateway.x` | scheduler | intro only | — |
 | `0x88887ee7` | DbSched | 1 | `db_sched.x` | — | no | — |
 | `0x8aa81224` | EventExecutor | 1 | `event_rpc.x` | — | no | — |
 | `0x8aa81226` | EventSched | 1 | `event_rpc.x` | — | no | — |
@@ -124,7 +124,7 @@ machine-readable gate list. To gate a program, add `gate <file.x>` to
 
 CI then fails on any xdrcompat finding that involves a gated file. In a gated
 file every enum is closed, so adding a case to an existing enum is also a
-finding (elsewhere it stays allowed). The gate checks layout. Reviewers check meaning: what a field or procedure means, and
+finding. The gate checks layout. Reviewers check meaning: what a field or procedure means, and
 field order.
 
 How the tool applies the gate:
@@ -132,6 +132,11 @@ How the tool applies the gate:
 - xdrcompat reads `rpc-gate.txt` at both the base and the head revision. The
   gated files are the union of both, so a PR cannot ungate a file. Ungating
   takes a separate change.
+- `gate-proc <program-number> <version> <procedure-number>` gates findings
+  affecting that procedure. Every enum its arguments or result reach is closed,
+  including enums declared in other files. The program number accepts hex or decimal. Both
+  revisions contribute gates. The four shape intro procedures use this rule
+  so sibling procedures can continue to evolve independently.
 - `retired <program-number> <version>` lines come from the head revision only.
   The program number is hex (`0x20000000`) or decimal, not a name, because two
   programs can share a short name. A retirement lands in the same PR that
@@ -175,3 +180,43 @@ and `positions`.
   so an overlapping replacement is not supported.
 - `/livez` is trivial. Do not add a liveness probe that restarts on a stall,
   because a restart hides the stall.
+
+## Shape intro and program digests
+
+`shape_intro.x` holds the shared shape-intro types (`ProcedureShapeList`,
+`ShapeIntroResult`) used by the `*_intro_shapes` procedure in SchedGateway,
+DbGateway, ViewGateway and IndexerBlockExplorer (procedures 6, 4, 3 and 7).
+
+How the two sides use it:
+
+- The client sends, per program, the number and digest of every procedure it
+  will call on that program, the intro procedures included, taking the digests
+  from the `program-digests.json` of the protocol commit it was built from.
+- The server compares them with the digests of the protocol commit it was
+  built from. It answers `SHAPE_INTRO_ACCEPTED`, or `SHAPE_INTRO_MISMATCHED`
+  with one entry per differing procedure. The entry carries the server's
+  digest, or none when the server does not serve that procedure.
+- On `SHAPE_INTRO_ACCEPTED` the client skips the `ProtocolCommit` hash intro.
+  On `PROC_UNAVAIL` the server predates this procedure: the client runs the hash
+  intro as before. On a mismatch the client refuses the connection and reports
+  the procedures and both digests.
+- A protocol-override setting on the client (such as the gateway's
+  `--hogd-protocol`) applies only to that hash-intro fallback.
+
+`program-digests.json` records the shape digest of every procedure plus the
+`syscalls`, `contractSpec` and `transactionHash` digests. CI checks that it is
+current. After changing a `.x` file, `syscalls.yaml` or
+`digest-annotations.txt`, regenerate it from `scripts/xdrcompat` with
+`go run . digests --repo ../.. --out ../../program-digests.json`. See that
+directory's README for what each digest covers.
+
+A shape cannot show what opaque bytes hold or what an integer means. When you
+add an opaque field or syscall span that carries XDR of a declared type, a
+bitset typedef, or an integer field that holds a case of an enum, list it in
+`digest-annotations.txt`, or changing what it carries will change no digest.
+For packed opaque bytes such as `TxEmittedEvent.serialized_event`, the shape
+covers only the byte bound, even though the field holds `num_topics` `Topic`
+values followed by application data. A scheme argument selects the layout of
+the public key and signature spans of `VerifySignature` and of
+`ChangePublicKeyRegistration.key_bytes`. The shape includes the scheme's enum
+codes. Changes within the selected arm's layout are invisible to it.

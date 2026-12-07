@@ -12,19 +12,21 @@ const gateFile = "rpc-gate.txt"
 // Gate lists the files whose findings block CI, and the interface versions
 // that were retired on purpose.
 type Gate struct {
-	Files   map[string]bool
-	Retired map[uint32]map[uint32]bool
+	Files      map[string]bool
+	Procedures map[wireKey]bool
+	Retired    map[uint32]map[uint32]bool
 }
 
 // ParseGate reads rpc-gate.txt. One directive per line; '#' starts a comment.
 //
 //	gate <file.x>
+//	gate-proc <program-number> <version-number> <procedure-number>
 //	retired <program-number> <version-number>
 //
 // The program number is hex (0x20000000) or decimal. Retirement is keyed by
 // number because two programs can share a short name.
 func ParseGate(text string) (*Gate, error) {
-	g := &Gate{Files: map[string]bool{}, Retired: map[uint32]map[uint32]bool{}}
+	g := &Gate{Files: map[string]bool{}, Procedures: map[wireKey]bool{}, Retired: map[uint32]map[uint32]bool{}}
 	for i, line := range strings.Split(text, "\n") {
 		if c := strings.Index(line, "#"); c >= 0 {
 			line = line[:c]
@@ -36,7 +38,7 @@ func ParseGate(text string) (*Gate, error) {
 		switch {
 		case f[0] == "gate" && len(f) == 2:
 			g.Files[f[1]] = true
-		case f[0] == "retired" && len(f) == 3:
+		case f[0] == "retired" && len(f) == 3, f[0] == "gate-proc" && len(f) == 4:
 			num, err := parseNumber(f[1])
 			if err != nil {
 				return nil, fmt.Errorf("%s:%d: bad program number %q", gateFile, i+1, f[1])
@@ -44,6 +46,14 @@ func ParseGate(text string) (*Gate, error) {
 			n, err := strconv.ParseUint(f[2], 10, 32)
 			if err != nil {
 				return nil, fmt.Errorf("%s:%d: bad version number %q", gateFile, i+1, f[2])
+			}
+			if f[0] == "gate-proc" {
+				proc, err := strconv.ParseUint(f[3], 10, 32)
+				if err != nil {
+					return nil, fmt.Errorf("%s:%d: bad procedure number %q", gateFile, i+1, f[3])
+				}
+				g.Procedures[wireKey{num, uint32(n), uint32(proc)}] = true
+				continue
 			}
 			if g.Retired[num] == nil {
 				g.Retired[num] = map[uint32]bool{}
@@ -121,25 +131,36 @@ func LoadGate(repo, base, head string) (*Gate, error) {
 	for f := range bg.Files {
 		hg.Files[f] = true
 	}
+	for k := range bg.Procedures {
+		hg.Procedures[k] = true
+	}
 	return hg, nil
 }
 
-// ApplyGate drops R7 findings for retired versions and marks findings that
-// involve a gated file. A finding involves a file when the file is in its
-// base or head origin (an origin may list several files).
+func (g *Gate) matches(f Finding) bool {
+	for _, k := range f.procedures {
+		if g.Procedures[k] {
+			return true
+		}
+	}
+	for _, origin := range []string{f.BaseOrigin, f.HeadOrigin} {
+		for _, path := range strings.Split(origin, ", ") {
+			if g.Files[path] {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ApplyGate drops retired versions and marks findings covered by a file or procedure gate.
 func ApplyGate(g *Gate, findings []Finding) []Finding {
 	var out []Finding
 	for _, f := range findings {
 		if f.Rule == "R7" && g.Retired[f.ProgramNumber][f.Version] {
 			continue
 		}
-		for _, origin := range []string{f.BaseOrigin, f.HeadOrigin} {
-			for _, path := range strings.Split(origin, ", ") {
-				if g.Files[path] {
-					f.Gated = true
-				}
-			}
-		}
+		f.Gated = f.Gated || g.matches(f)
 		out = append(out, f)
 	}
 	return out
@@ -148,26 +169,5 @@ func ApplyGate(g *Gate, findings []Finding) []Finding {
 // GatedCheck runs Check plus the rules that hold only for gated files, then
 // applies the gate.
 func GatedCheck(g *Gate, base, head *Model) []Finding {
-	return ApplyGate(g, append(Check(base, head), closedEnumAdditions(g, base, head)...))
-}
-
-// closedEnumAdditions reports cases added to an existing enum in a gated file.
-// Enums in gated files are closed (docs/rpc-conventions.md): an old client
-// cannot decode a new value, so a new value needs a new program version.
-// Elsewhere appending a case is normal, so this is not part of Check.
-func closedEnumAdditions(g *Gate, base, head *Model) []Finding {
-	var out []Finding
-	em := stableMatches(base.Enums, head.Enums, func(d *Enum) (string, string) { return d.Name, d.Origin.Path })
-	for _, bk := range sortedKeys(em) {
-		a, b := base.Enums[bk], head.Enums[em[bk]]
-		if !g.Files[a.Origin.Path] && !g.Files[b.Origin.Path] {
-			continue
-		}
-		for _, c := range sortedKeys(b.Cases) {
-			if _, present := a.Cases[c]; !present {
-				out = append(out, Finding{Rule: "R4", Subject: "enum " + b.Name, Detail: fmt.Sprintf("case %s = %s was added to a closed enum", c, head.constValue(b.Namespace, b.Cases[c])), Remedy: "enums in a gated file are closed; add the value in a new program version", BaseOrigin: a.Origin.Path, HeadOrigin: b.Origin.Path})
-			}
-		}
-	}
-	return out
+	return ApplyGate(g, check(base, head, g))
 }

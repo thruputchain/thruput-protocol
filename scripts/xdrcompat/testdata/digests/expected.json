@@ -1,0 +1,72 @@
+{
+  "format": "thruput-program-digests-v1",
+  "procedures": [
+    {
+      "program": 536870913,
+      "version": 1,
+      "procedure": 0,
+      "programName": "Early",
+      "name": "early_ping",
+      "digest": "c97ca51c50c55de5d72dbb77659424eed14b00e6c2206e20ec01e0297a3cfb92"
+    },
+    {
+      "program": 536870913,
+      "version": 2,
+      "procedure": 1,
+      "programName": "Early",
+      "name": "early_get",
+      "digest": "80ff05f02f1bcaf1fb56da36e5df41a082093a5217cabd2d6375e2c98e37df74"
+    },
+    {
+      "program": 2129111722,
+      "version": 1,
+      "procedure": 0,
+      "programName": "SchedGateway",
+      "name": "sched_ping",
+      "digest": "5fe53c995bdbe7a867b93b23d4026d5e6893ae9a4f8635e81f7d02b1eb7952a7"
+    },
+    {
+      "program": 2129111722,
+      "version": 1,
+      "procedure": 2,
+      "programName": "SchedGateway",
+      "name": "sched_call",
+      "digest": "194f11aab284d64430193de3f9660a32524c9a2a1377e602b08f4c5e3a2fa74f"
+    },
+    {
+      "program": 2129111722,
+      "version": 1,
+      "procedure": 3,
+      "programName": "SchedGateway",
+      "name": "sched_submit",
+      "digest": "5f2a13e3cf740ddf551d2a36d6b7c22f335ae14d68cb3070f618d451522ef214"
+    },
+    {
+      "program": 2129111722,
+      "version": 1,
+      "procedure": 4,
+      "programName": "SchedGateway",
+      "name": "sched_fetch",
+      "digest": "27dac13774c159ea626740453515d4a4621c3677c8369f150ecfaea0a3deeed4"
+    },
+    {
+      "program": 2129111722,
+      "version": 1,
+      "procedure": 5,
+      "programName": "SchedGateway",
+      "name": "sched_outcome",
+      "digest": "35cba233440f71354fe711cb406fc7d8271299ec43a53e51c55db3cf68eeba31"
+    },
+    {
+      "program": 2326297254,
+      "version": 1,
+      "procedure": 0,
+      "programName": "HighBit",
+      "name": "high_ping",
+      "digest": "c97ca51c50c55de5d72dbb77659424eed14b00e6c2206e20ec01e0297a3cfb92"
+    }
+  ],
+  "syscalls": "04cffe0b6e4de1dc45429251cc273da8b9d88c66b5cfb630e423f860253b46d6",
+  "contractSpec": "617faf94e0c0a708c0cabf25615a70ad5fdc1d29cd521f84ea840487ad594bf4",
+  "transactionHash": "6e8cdd053ac7e5c54c2dd5a15804bd4ead04a50f23b45902668e2ca011b35383"
+}

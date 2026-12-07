@@ -798,6 +798,33 @@ func TestLoadGateUnionsBaseAndHead(t *testing.T) {
 	}
 }
 
+func TestProcedureGate(t *testing.T) {
+	d := gateRepo(t)
+	base := commitFile(t, d, gateFile, "gate-proc 0x10 1 6")
+	head := commitFile(t, d, gateFile, "gate-proc 16 1 7")
+	g, err := LoadGate(d, base, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const src = "program P { version V { int intro(int) = 6; int other(int) = 7; int sibling(int) = 8; } = 1; } = 16;"
+	for _, tc := range []struct {
+		old, new string
+		gated    bool
+	}{
+		{"intro(int)", "intro(hyper)", true},
+		{"int intro", "hyper intro", true},
+		{"intro(", "renamed(", true},
+		{"= 6", "= 9", true},
+		{"other(int)", "other(hyper)", true},
+		{"sibling(int)", "sibling(hyper)", false},
+	} {
+		a, b := pair(t, src, strings.Replace(src, tc.old, tc.new, 1))
+		if got := GatedCheck(g, a, b); len(got) != 1 || got[0].Gated != tc.gated {
+			t.Errorf("%s to %s: got %+v, want one finding with gated=%t", tc.old, tc.new, got, tc.gated)
+		}
+	}
+}
+
 func TestLoadGateRetiredComesFromHeadOnly(t *testing.T) {
 	d := gateRepo(t)
 	base := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 7\n")
@@ -879,6 +906,42 @@ func TestLoadGateWarnsAboutUnknownGatedFile(t *testing.T) {
 	missing, err := MissingGatedFiles(d, g, head, head)
 	if err != nil || len(missing) != 1 || missing[0] != "typo.x" {
 		t.Fatalf("want typo.x reported: %v %v", err, missing)
+	}
+}
+
+func TestProcedureGateClosesReachableEnums(t *testing.T) {
+	const rpc = "program P { version V { Reply ping(void)=6; void other(Other)=7; }=1; }=16;"
+	parse := func(cases string) *Model {
+		return model(t, map[string]string{
+			"rpc.x": rpc,
+			"types.x": "typedef Kind Alias; struct Reply { Reply *next; Alias kind; }; " +
+				"enum Kind {" + cases + "}; enum Other {" + cases + "};",
+		})
+	}
+	base := parse("A=0, B=1")
+	for _, tc := range []struct {
+		cases     string
+		wantOther bool
+	}{
+		{"A=0, B=2", true},
+		{"A=0", true},
+		{"A=0, B=1, C=2", false},
+	} {
+		got := GatedCheck(mustGate(t, "gate-proc 16 1 6"), base, parse(tc.cases))
+		var gatedKind, advisoryOther int
+		for _, f := range got {
+			switch {
+			case f.Rule == "R4" && f.Subject == "enum Kind" && f.Gated:
+				gatedKind++
+			case f.Rule == "R4" && f.Subject == "enum Other" && !f.Gated:
+				advisoryOther++
+			default:
+				t.Errorf("%s: unexpected finding %#v", tc.cases, f)
+			}
+		}
+		if gatedKind != 1 || (advisoryOther == 1) != tc.wantOther {
+			t.Errorf("%s: got %#v", tc.cases, got)
+		}
 	}
 }
 

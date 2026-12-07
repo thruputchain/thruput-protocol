@@ -3,3 +3,8 @@
 #   retired <program-number> <version-number>   (an interface version removed on purpose;
 #                                                number is hex 0x... or decimal)
 gate operator.x
+gate shape_intro.x
+gate-proc 0x7ee7aaaa 1 6
+gate-proc 0x44424757 1 4
+gate-proc 0x56475759 1 3
+gate-proc 0x4321aaaa 1 7

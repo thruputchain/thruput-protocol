@@ -1,0 +1,76 @@
+# What the program digests cannot read from a shape. `xdrcompat digests`
+# reads this file (see scripts/xdrcompat/README.md, "Program digests").
+#
+# Opaque fields and syscall span arguments whose bytes are the XDR encoding of
+# a declared type: the shape of a listed field or span is followed by the
+# shape of the type it carries, so changing that type changes every digest
+# that reaches the field. An opaque field or span that carries XDR and is not
+# listed here is not covered; list every new one.
+#
+# Integer typedefs that hold a bitset of a flag enum's values: the shape of a
+# listed typedef is followed by the flag values, so moving a flag changes
+# every digest that reaches the typedef. A bitset typedef that is not listed
+# is not covered; list every new one.
+#
+# Integer fields that hold a case of an enum: the shape of a listed field is
+# followed by the values of its enums, so renumbering a code, or adding one,
+# changes every digest that reaches the field. An enum-valued integer field
+# that is not listed is not covered; list every new one.
+#
+#   field <Owner>.<field> <InnerType> one|many
+#   span <Syscall>.<argument> <InnerType> one|many
+#   bitset <Typedef> <FlagEnum>
+#   codes <Owner>.<field> <Enum> [<Enum> ...]
+#   codes syscall:<Syscall>.<argument> <Enum> [<Enum> ...]
+#
+# <Owner> and <InnerType> are qualified names (hogd.Contract), each naming
+# exactly one declaration. <Owner> is a struct, a union (the field is an arm),
+# or a typedef that names a struct or union directly; a typedef entry applies
+# only where the struct or union is reached through that typedef. The field's
+# type must be opaque, through typedefs, or an array or optional of it (each
+# element then carries the type). <Syscall> and <argument> are names in
+# syscalls.yaml, and the argument must be a span. `one` is a single encoding;
+# `many` is several encodings back to back. <Typedef> names exactly one
+# typedef of a built-in integer and <FlagEnum> exactly one enum. The owner of a
+# `codes` entry is a struct or a union, its field a built-in integer (through
+# typedefs, or an array or optional of one), and each <Enum> exactly one enum;
+# their order is free. `#` starts a comment.
+
+# ParallelBatch is generic: its `xdr` holds back-to-back encodings of the item
+# type its typedef names (hogd base/xdr_util.h parallel_batch_to_t).
+field hogd.ParallelSignedTransactionBatch.xdr hogd.SignedTransaction many
+field hogd.ParallelSignedTransactionHashBatch.xdr hogd.SignedTransactionHash many
+field hogd.ParallelNondeterministicProposalDataBatch.xdr hogd.NondeterministicProposalData many
+
+# Each repaired slot message carries one envelope. Proposals and SAFE votes
+# carry the encoded consensus value for the slot.
+field hogd.RepairedSlot.slot_messages bristlecone.BristleconeEnvelope one
+field bristlecone.BristleconeProposal.value hogd.ConsensusValue one
+field bristlecone.BristleconeSafeStatement.value hogd.ConsensusValue one
+
+# Complete Contract XDR, decoded by thruput-tools' contract artifact reader.
+field hogd.DbGatewayContractResult.contract_xdr hogd.Contract one
+
+# Each forwarded token is an encoded AuthToken (hogd view.cc decodes it as
+# RegisteredAuthToken, which has AuthToken's wire format).
+field hogd.TransactionViewQuery.forwarded_tokens hogd.AuthToken one
+
+# With schema_version kRv32ContractSpecSchemaVersion (contract.x), the only
+# schema today, `spec` is a ContractSpec. The contractSpec digest hashes this
+# struct and that constant, so the entry puts the spec under it.
+field hogd.Rv32ContractSpecExtension.spec hogd.ContractSpec one
+
+# The host decodes the minted token's root node (syscall_MintAuthToken_inner).
+span MintAuthToken.serialized_auth_token hogd.AuthTokenNode one
+
+# Bitsets. BitMap (auth_claim.x) is a set of key IDs, not of flag values, and
+# has no flag enum; its width is bounded by kMaxSigners.
+bitset hogd.InvokeFlagSet hogd.InvokeFlag
+bitset hogd.StorageDeltaFlagSet hogd.StorageDeltaFlags
+
+# Enum-valued integers. error_code is an AuthErrorCode, a SchedulerErrorCode or
+# an ExecResult, as error_source says (sched_coord.x); thruput-tools names the
+# scheduler and executor codes in transaction status.
+codes hogd.SchedulerTransactionOutcome.error_code hogd.AuthErrorCode hogd.SchedulerErrorCode hogd.ExecResult
+codes syscall:VerifySignature.scheme hogd.CryptographicScheme
+codes syscall:ChangePublicKeyRegistration.key_scheme hogd.CryptographicScheme
