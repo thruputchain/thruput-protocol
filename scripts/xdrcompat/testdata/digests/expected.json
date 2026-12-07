@@ -34,6 +34,22 @@
       "digest": "edaa628f717fb486067a8c718a3b022ba5b7560f719f953b627a327342929145"
     },
     {
+      "program": 2129111722,
+      "version": 1,
+      "procedure": 3,
+      "programName": "SchedGateway",
+      "name": "sched_submit",
+      "digest": "5f2a13e3cf740ddf551d2a36d6b7c22f335ae14d68cb3070f618d451522ef214"
+    },
+    {
+      "program": 2129111722,
+      "version": 1,
+      "procedure": 4,
+      "programName": "SchedGateway",
+      "name": "sched_fetch",
+      "digest": "27dac13774c159ea626740453515d4a4621c3677c8369f150ecfaea0a3deeed4"
+    },
+    {
       "program": 2326297254,
       "version": 1,
       "procedure": 0,
@@ -42,7 +58,7 @@
       "digest": "c97ca51c50c55de5d72dbb77659424eed14b00e6c2206e20ec01e0297a3cfb92"
     }
   ],
-  "syscalls": "b284f96550f948ab72bdd7ddc0870761b87ac13da2188c763655967addf4674f",
+  "syscalls": "7b081da022fd1a281e321ad36d63570f236f013f48893171ccd1e89fab72531f",
   "contractSpec": "9a8abc30f93f1e0f0678ccecf936547ab93422b20a0c18ea1f41e37d2a92ad86",
   "transactionHash": "98690f5e7cb1d380b9847b6a666f0bb55722eb7c036c22706a05ddeb2a18e4e1"
 }

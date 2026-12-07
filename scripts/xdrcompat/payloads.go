@@ -1,0 +1,220 @@
+package main
+
+import (
+	"fmt"
+	"sort"
+	"strings"
+)
+
+// payloadsFile lists the opaque fields and syscall spans whose bytes are the
+// XDR of a declared type. Their own shape is only bytes, so without the list a
+// change to the carried type would leave every digest that reaches them
+// unchanged while the receiver could no longer decode what it is sent.
+const payloadsFile = "opaque-payloads.txt"
+
+// payload says what a listed opaque field or span carries: the XDR of inner,
+// once (one) or several encodings back to back (many).
+type payload struct {
+	inner declRef
+	many  bool
+}
+
+func (p payload) multiplicity() string {
+	if p.many {
+		return "many"
+	}
+	return "one"
+}
+
+// spanKey names a syscall argument by the syscall's name and the argument's.
+type spanKey struct{ syscall, arg string }
+
+// carrying renders the type a listed field or span carries, appended to its
+// own shape. stack is the enclosing declaration stack, so a carried type that
+// reaches back to an enclosing struct or union is a recursive reference.
+func (m *Model) carrying(p payload, stack []frame) string {
+	return "carrying(" + p.multiplicity() + "," + m.digestDecl(p.inner, stack) + ")"
+}
+
+// loadPayloads parses the payload list into m.carriers and returns the span
+// entries, which syscallsDigest checks against syscalls.yaml. Every field
+// entry is checked here, whether or not a digest reaches it.
+func loadPayloads(m *Model, src []byte) (map[spanKey]payload, error) {
+	m.carriers = map[declRef]map[string]payload{}
+	spans := map[spanKey]payload{}
+	// claimed maps each listed struct or union field to the entry that lists
+	// it, so one field cannot be listed both directly and through a typedef.
+	claimed := map[declRef]map[string]string{}
+	for i, line := range strings.Split(string(src), "\n") {
+		if j := strings.Index(line, "#"); j >= 0 {
+			line = line[:j]
+		}
+		w := strings.Fields(line)
+		if len(w) == 0 {
+			continue
+		}
+		where := fmt.Sprintf("%s:%d", payloadsFile, i+1)
+		if (w[0] != "field" && w[0] != "span") || len(w) != 4 {
+			return nil, fmt.Errorf("%s: want `field <Owner>.<field> <InnerType> one|many` or `span <Syscall>.<argument> <InnerType> one|many`, got %q", where, strings.TrimSpace(line))
+		}
+		dot := strings.LastIndex(w[1], ".")
+		if dot <= 0 || dot == len(w[1])-1 {
+			return nil, fmt.Errorf("%s: %q is not <name>.<member>", where, w[1])
+		}
+		owner, member := w[1][:dot], w[1][dot+1:]
+		var p payload
+		switch w[3] {
+		case "one":
+		case "many":
+			p.many = true
+		default:
+			return nil, fmt.Errorf("%s: multiplicity %q is not one or many", where, w[3])
+		}
+		inner := m.declsNamed(w[2])
+		if len(inner) != 1 {
+			return nil, fmt.Errorf("%s: inner type %q names %d declarations, want 1", where, w[2], len(inner))
+		}
+		p.inner = inner[0]
+		if w[0] == "span" {
+			k := spanKey{owner, member}
+			if _, dup := spans[k]; dup {
+				return nil, fmt.Errorf("%s: duplicate entry for span %s", where, w[1])
+			}
+			spans[k] = p
+			continue
+		}
+		if err := m.addFieldPayload(owner, member, p, claimed); err != nil {
+			return nil, fmt.Errorf("%s: %w", where, err)
+		}
+	}
+	return spans, nil
+}
+
+// addFieldPayload records that field member of owner carries p. owner is a
+// struct, a union, or a typedef that names one directly; a typedef entry
+// applies only where the struct or union is reached through that typedef,
+// which is how one generic container (ParallelBatch) carries different types
+// under different names.
+func (m *Model) addFieldPayload(owner, member string, p payload, claimed map[declRef]map[string]string) error {
+	decls := m.declsNamed(owner)
+	if len(decls) != 1 {
+		return fmt.Errorf("owner %q names %d declarations, want 1", owner, len(decls))
+	}
+	r := decls[0]
+	target := r
+	switch r.kind {
+	case kindStruct, kindUnion:
+	case kindTypedef:
+		t, ok := m.typedefTarget(r)
+		if !ok {
+			return fmt.Errorf("owner %q is a typedef that does not name a struct or union directly", owner)
+		}
+		target = t
+	default:
+		return fmt.Errorf("owner %q is not a struct, union or typedef of one", owner)
+	}
+	fields, sc := m.fieldsNamed(target, member)
+	if len(fields) == 0 {
+		return fmt.Errorf("%s has no field %q", owner, member)
+	}
+	for _, f := range fields {
+		if !m.isOpaque(f.Type, sc, map[declRef]bool{}) {
+			return fmt.Errorf("field %s.%s is not opaque", owner, member)
+		}
+	}
+	if _, dup := m.carriers[r][member]; dup {
+		return fmt.Errorf("duplicate entry for field %s.%s", owner, member)
+	}
+	// Two typedefs of one struct may each say what the struct's field
+	// carries under their name, but a direct entry for the struct would then
+	// say two things about the same bytes.
+	if claimed[target] == nil {
+		claimed[target] = map[string]string{}
+	}
+	if prev, ok := claimed[target][member]; ok && (prev == target.key || r == target) {
+		return fmt.Errorf("field %s.%s is listed both as %s.%s and as %s.%s", target.key, member, prev, member, owner, member)
+	}
+	if r == target || claimed[target][member] == "" {
+		claimed[target][member] = owner
+	}
+	if m.carriers[r] == nil {
+		m.carriers[r] = map[string]payload{}
+	}
+	m.carriers[r][member] = p
+	return nil
+}
+
+// typedefTarget is the struct or union a typedef names with no pointer,
+// array or inline body in between.
+func (m *Model) typedefTarget(r declRef) (declRef, bool) {
+	d := m.Typedefs[r.key]
+	if d.Type.Pointer || d.Type.Suffix != "" || d.Type.Inline != nil || isPrimitive(d.Type.Base) {
+		return declRef{}, false
+	}
+	m.problems = nil
+	t, ok := m.resolveType(m.declScope(r), d.Type.Base)
+	if m.takeProblems() != nil || !ok || (t.kind != kindStruct && t.kind != kindUnion) {
+		return declRef{}, false
+	}
+	return t, true
+}
+
+// fieldsNamed lists the fields of a struct, or the arms (and default) of a
+// union, named member, with the scope their types are written in.
+func (m *Model) fieldsNamed(r declRef, member string) ([]Field, scope) {
+	var out []Field
+	if r.kind == kindStruct {
+		for _, f := range m.Structs[r.key].Fields {
+			if f.Name == member {
+				out = append(out, f)
+			}
+		}
+		return out, m.declScope(r)
+	}
+	u := m.Unions[r.key]
+	for _, a := range u.Arms {
+		if a.Field.Name == member {
+			out = append(out, a.Field)
+		}
+	}
+	if u.Default != nil && u.Default.Name == member {
+		out = append(out, *u.Default)
+	}
+	return out, m.declScope(r)
+}
+
+// isOpaque reports whether t is opaque bytes, directly or through typedefs,
+// possibly inside arrays or an optional (each element then carries the
+// payload).
+func (m *Model) isOpaque(t TypeSpec, sc scope, seen map[declRef]bool) bool {
+	if t.Inline != nil {
+		return false
+	}
+	if t.Base == "opaque" {
+		return true
+	}
+	if isPrimitive(t.Base) {
+		return false
+	}
+	m.problems = nil
+	r, ok := m.resolveType(sc, t.Base)
+	if m.takeProblems() != nil || !ok || r.kind != kindTypedef || seen[r] {
+		return false
+	}
+	seen[r] = true
+	return m.isOpaque(m.Typedefs[r.key].Type, m.declScope(r), seen)
+}
+
+func sortedSpanKeys(m map[spanKey]payload) []spanKey {
+	out := make([]spanKey, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sort.Slice(out, func(i, j int) bool {
+		if out[i].syscall != out[j].syscall {
+			return out[i].syscall < out[j].syscall
+		}
+		return out[i].arg < out[j].arg
+	})
+	return out
+}

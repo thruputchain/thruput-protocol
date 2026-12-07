@@ -72,9 +72,13 @@ func TestDigestsStableUnderRename(t *testing.T) {
 		"SpecItem", "RenamedItem", "SpecString", "RenamedString", "kSpecKindA", "kOther",
 		"SpecKind", "RenamedKind", "kMaxName", "kRenamedLimit", "CallArgs", "Arguments",
 		"PingReply", "Pong", "Claim", "Statement", "keyed", "other", "weight", "load",
+		"TxBatch", "Submission", "ItemBatch", "Items", "Batch", "Bundle", "Fetched", "Got",
+		"blob", "bytes", "xdr", "body", "counts", "sizes",
 	)
 	repo := copyDigestRepo(t, func(name, s string) string {
-		if strings.HasSuffix(name, ".x") {
+		// A rename is made everywhere the name is written, including the
+		// payload list, which names types and fields.
+		if strings.HasSuffix(name, ".x") || name == payloadsFile {
 			return renames.Replace(s)
 		}
 		return s
@@ -134,7 +138,7 @@ func TestSyscallDigestIgnoresDescriptions(t *testing.T) {
 		{"read_only: true", "read_only: false"},
 		{"returns: false", "returns: true"},
 		{"optional: true", "optional: false"},
-		{"span_argument: true", "span_argument: false"},
+		{"- name: value\n        span_argument: true", "- name: value\n        typename: \"Address\""},
 		{"kSyscallErrorCodeFault", "kSyscallErrorCodeNoSyscall"},
 		{"syscall_input_count: 7", "syscall_input_count: 8"},
 		{"primitive_type: true", "primitive_type: false"},
@@ -375,7 +379,7 @@ func TestSyscallDigestPassingModeOfOptional(t *testing.T) {
 		{syscallArg{Typename: "Address"}, true, "reference"},
 		{syscallArg{SpanArgument: true}, true, "span"},
 	} {
-		got, err := canonicalArgs(m, []syscallArg{c.arg}, c.input, prim)
+		got, err := canonicalArgs(m, []syscallArg{c.arg}, c.input, prim, nil)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -456,5 +460,28 @@ func TestDigestsRenderRPCNumbersAsUint32(t *testing.T) {
 	out := generate(t, repo)
 	if !strings.Contains(out, "\"version\": 8,\n      \"procedure\": 2147483648,") {
 		t.Fatalf("version 010 / procedure 0x80000000 not rendered as 8 / 2147483648:\n%s", out)
+	}
+}
+
+// hogd's generated syscall code names argument types inside namespace hogd,
+// so a root declaration of the same name must not capture them.
+func TestSyscallArgumentTypesResolveInHostNamespace(t *testing.T) {
+	want := generate(t, digestRepo)
+	repo := copyDigestRepo(t, nil)
+	if err := os.WriteFile(filepath.Join(repo, "zzz.x"), []byte("typedef unsigned hyper Weight;\ntypedef opaque Address[8];\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := generate(t, repo); got != want {
+		t.Fatalf("a root type named like a hogd argument type changed the digests:\n%s", got)
+	}
+}
+
+// A missing typename is valid only on a span; hogd cannot generate any other
+// argument without one.
+func TestSyscallDigestRejectsUntypedNonSpan(t *testing.T) {
+	repo := editFile(t, "syscalls.yaml", "      - name: amount\n        typename: \"Weight\"\n", "      - name: amount\n")
+	code, _, errs := runDigestsCmd(t, "--repo", repo)
+	if code != 2 || !strings.Contains(errs, "typename") {
+		t.Fatalf("exit %d: %s", code, errs)
 	}
 }
