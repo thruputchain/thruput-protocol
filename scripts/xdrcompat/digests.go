@@ -45,10 +45,26 @@ type Digests struct {
 }
 
 const (
-	syscallErrorEnum   = "hogd.SyscallErrorCode"
-	contractSpecFile   = "contract_spec.x"
-	transactionTypeKey = "hogd.Transaction"
+	syscallErrorEnum = "hogd.SyscallErrorCode"
+	contractSpecFile = "contract_spec.x"
 )
+
+// transactionHashTypes are the types the bundled CLI hashes or signs outside
+// any procedure call, in hashing order. Transaction is hashed for the
+// transaction hash and signed, and it contains the Contract hashed for a
+// contract hash and the PubkeyAccountPreimage hashed for an account address.
+// The rest are not reached from it: the signature preimage is
+// cxs(DomainSeparator) || NetworkHash || xdr(Transaction); a key is named by
+// sha256(cxs(DomainSeparator) || cxs(PublicKey)); and a deployed address is
+// sha256(xdr(ContractDeploymentHashPreimage)). Each is found by name, so
+// renaming one fails generation instead of dropping it from the digest.
+var transactionHashTypes = []string{
+	"hogd.Transaction",
+	"hogd.DomainSeparator",
+	"hogd.NetworkHash",
+	"hogd.PublicKey",
+	"hogd.ContractDeploymentHashPreimage",
+}
 
 // LoadWorkingTree parses the production interface set from the files on disk:
 // .x files at the top of repo, less excludedFiles. It is LoadRevision for a
@@ -103,17 +119,32 @@ func ComputeDigests(m *Model, syscallsYAML, payloads []byte) (*Digests, error) {
 	if err != nil {
 		return nil, err
 	}
-	if _, ok := m.Structs[transactionTypeKey]; !ok {
-		return nil, fmt.Errorf("struct %s is not declared", transactionTypeKey)
-	}
-	tx, err := m.declRefShapeChecked(declRef{kindStruct, transactionTypeKey})
+	tx, err := transactionHashDigest(m)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %w", transactionTypeKey, err)
+		return nil, err
 	}
 	return &Digests{
 		Format: digestFormat, Procedures: procs, Syscalls: sys,
-		ContractSpec: spec, TransactionHash: sha256Hex(tx),
+		ContractSpec: spec, TransactionHash: tx,
 	}, nil
+}
+
+// transactionHashDigest hashes the shapes of transactionHashTypes, joined by
+// a newline in that order.
+func transactionHashDigest(m *Model) (string, error) {
+	shapes := make([]string, len(transactionHashTypes))
+	for i, key := range transactionHashTypes {
+		c := m.declsNamed(key)
+		if len(c) != 1 {
+			return "", fmt.Errorf("%s names %d declarations, want 1; the transaction-hash digest covers it", key, len(c))
+		}
+		s, err := m.declRefShapeChecked(c[0])
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", key, err)
+		}
+		shapes[i] = s
+	}
+	return sha256Hex(strings.Join(shapes, "\n")), nil
 }
 
 func procedureDigests(m *Model) ([]ProcedureDigest, error) {

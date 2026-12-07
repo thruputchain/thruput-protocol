@@ -257,7 +257,24 @@ same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
 - `procedures[].digest` is SHA-256 of `args + "\x00" + ret`, with `args` the
   argument shapes joined by `,` in declaration order and `void` arguments
   dropped.
-- `transactionHash` is SHA-256 of the shape of `hogd.Transaction`.
+- `transactionHash` is SHA-256 of the shapes of the types the bundled CLI
+  hashes or signs outside any procedure call, joined by `\n` in this order:
+  - `hogd.Transaction`: the transaction hash is SHA-256 of its XDR, and the
+    signature covers it. It contains `Contract`, hashed for a contract hash,
+    and `PubkeyAccountPreimage`, hashed for a pubkey-account address.
+  - `hogd.DomainSeparator`: the prefix of the signature preimage and of the
+    public-key and pubkey-account hashes.
+  - `hogd.NetworkHash`: the signature preimage is
+    `cxs(DomainSeparator) || NetworkHash || xdr(Transaction)`.
+  - `hogd.PublicKey`: a key is named by
+    `sha256(cxs(DomainSeparator) || cxs(PublicKey))`.
+  - `hogd.ContractDeploymentHashPreimage`: a deployed address is SHA-256 of
+    its XDR.
+
+  So a change to any of them changes the digest, even though no procedure
+  and no field of `Transaction` reaches the last four. The separator strings
+  (`"Transaction"`, `"PublicKey"`, ...) and the order in which a preimage is
+  put together are code, not XDR, and are not covered.
 - `contractSpec` is SHA-256 of `spec + "\x00" + wrapper`. `spec` is the
   shapes of every type declared in `contract_spec.x`, sorted as text and
   joined by `\n`; each declaration is hashed as itself, even when another
@@ -320,8 +337,8 @@ same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
   `description`, and `since_minor`; editing them changes nothing. Syscalls are
   sorted by number.
 - `transactionHash`, `syscalls` and `contractSpec` find their types by the
-  names `hogd.Transaction`, `hogd.SyscallErrorCode`, the enum, typedef,
-  struct, case and constant named above, and the implicit result codes by
+  five names listed for `transactionHash`, `hogd.SyscallErrorCode`, the enum,
+  typedef, struct, case and constant named above, and the implicit result codes by
   their case names, so renaming any of them, or declaring a wrapper type as
   another kind, fails generation (exit 2) rather than being free.
 
