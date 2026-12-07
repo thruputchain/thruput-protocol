@@ -39,7 +39,7 @@
       "procedure": 0,
       "programName": "DatabaseToExecutorInterface",
       "name": "try_push_new_subtransaction",
-      "digest": "7573c913749cfc6842d2fa089be4ff84d75caf946c7b70f758ad5c33a49aa7ce"
+      "digest": "f324bebe9c11cf18f5af1694c455747b1edc740486c25562aa3afdbce469969f"
     },
     {
       "program": 44444444,
@@ -399,7 +399,7 @@
       "procedure": 1,
       "programName": "ViewGateway",
       "name": "viewgateway_view",
-      "digest": "0bd3a6bdf59156299db4bfe4e152e34a3d7f14a014db97a89a4dc632bc3506b5"
+      "digest": "acf34dc24f9ea309348e4c4d3c84c71cc9b417d020c6b83da0b8836dafdc6c5e"
     },
     {
       "program": 1447515993,
@@ -407,7 +407,7 @@
       "procedure": 2,
       "programName": "ViewGateway",
       "name": "viewgateway_view_batch",
-      "digest": "96e22e22680330c57ada4c59da1325246f80772f0d78e9d836d931928ef8132c"
+      "digest": "c6737eb5bdc9a9135add9b4ded718566c1290c75cef8a8638908099e56c6efa4"
     },
     {
       "program": 1447515993,
@@ -1186,7 +1186,7 @@
       "digest": "c97ca51c50c55de5d72dbb77659424eed14b00e6c2206e20ec01e0297a3cfb92"
     }
   ],
-  "syscalls": "e094f13d68861a1aa8d23e1f1cdc96ec02bdcc0678f6b630828229104c60f14d",
-  "contractSpec": "92c4b8e0f7f7f8eecfc1d32f1ec20520e892ea653e8bafc013b9d876c6c2719a",
+  "syscalls": "3dfe7ee3f23b77b972968f96b4dd8ab8c927850a277bac01ddeaa04b41f80de2",
+  "contractSpec": "74d3043174f8799d81df0778f761b493b9471b7801c0c11596ee8b13609eed25",
   "transactionHash": "5bef7ba647a90d42285fa33228fdf074f93cb76a073a6766978f51a44fadedf1"
 }

@@ -41,6 +41,7 @@ func (m *Model) carrying(p payload, stack []frame) string {
 // entry is checked here, whether or not a digest reaches it.
 func loadPayloads(m *Model, src []byte) (map[spanKey]payload, error) {
 	m.carriers = map[declRef]map[string]payload{}
+	m.bitsets = map[declRef]declRef{}
 	spans := map[spanKey]payload{}
 	// claimed maps each listed struct or union field to the entry that lists
 	// it, so one field cannot be listed both directly and through a typedef.
@@ -54,8 +55,14 @@ func loadPayloads(m *Model, src []byte) (map[spanKey]payload, error) {
 			continue
 		}
 		where := fmt.Sprintf("%s:%d", payloadsFile, i+1)
+		if w[0] == "bitset" && len(w) == 3 {
+			if err := m.addBitset(w[1], w[2]); err != nil {
+				return nil, fmt.Errorf("%s: %w", where, err)
+			}
+			continue
+		}
 		if (w[0] != "field" && w[0] != "span") || len(w) != 4 {
-			return nil, fmt.Errorf("%s: want `field <Owner>.<field> <InnerType> one|many` or `span <Syscall>.<argument> <InnerType> one|many`, got %q", where, strings.TrimSpace(line))
+			return nil, fmt.Errorf("%s: want `field <Owner>.<field> <InnerType> one|many`, `span <Syscall>.<argument> <InnerType> one|many` or `bitset <Typedef> <FlagEnum>`, got %q", where, strings.TrimSpace(line))
 		}
 		dot := strings.LastIndex(w[1], ".")
 		if dot <= 0 || dot == len(w[1])-1 {
@@ -88,6 +95,32 @@ func loadPayloads(m *Model, src []byte) (map[spanKey]payload, error) {
 		}
 	}
 	return spans, nil
+}
+
+// bitsetBases are the built-in integers a bitset typedef may name.
+var bitsetBases = map[string]bool{"int": true, "unsigned int": true, "hyper": true, "unsigned hyper": true}
+
+// addBitset records that the integer typedef named set holds a bitset of the
+// values of the enum named flags. Both must name exactly one declaration of
+// that kind; the mapping is declared, never inferred from names.
+func (m *Model) addBitset(set, flags string) error {
+	s := m.declsNamed(set)
+	if len(s) != 1 || s[0].kind != kindTypedef {
+		return fmt.Errorf("bitset %q must name one typedef, names %d declarations", set, len(s))
+	}
+	t := m.Typedefs[s[0].key].Type
+	if t.Pointer || t.Suffix != "" || t.Inline != nil || !bitsetBases[canonicalScalar(t.Base)] {
+		return fmt.Errorf("bitset %q is not a typedef of a built-in integer", set)
+	}
+	e := m.declsNamed(flags)
+	if len(e) != 1 || e[0].kind != kindEnum {
+		return fmt.Errorf("flag enum %q of bitset %q must name one enum", flags, set)
+	}
+	if _, dup := m.bitsets[s[0]]; dup {
+		return fmt.Errorf("duplicate entry for bitset %s", set)
+	}
+	m.bitsets[s[0]] = e[0]
+	return nil
 }
 
 // addFieldPayload records that field member of owner carries p. owner is a

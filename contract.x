@@ -62,9 +62,15 @@ struct Rv32ArtifactExtension {
 /// only this framing; adding a kind needs no runtime change.
 typedef Rv32ArtifactExtension Rv32ArtifactExtensions<>;
 
+/// The `schema_version` of an `Rv32ContractSpecExtension` whose `spec` is an
+/// XDR `ContractSpec` (contract_spec.x), the only schema today. Readers reject
+/// any other version. Change it with the schema, even when the layout of
+/// `ContractSpec` does not move.
+const kRv32ContractSpecSchemaVersion = 2;
+
 /// The body of a `kRv32ExtensionContractSpec` extension.
 struct Rv32ContractSpecExtension {
-  /// Schema of `spec`. 2: `spec` is an XDR `ContractSpec` (contract_spec.x).
+  /// Schema of `spec`: `kRv32ContractSpecSchemaVersion`.
   unsigned int schema_version;
   opaque spec<>;
 };

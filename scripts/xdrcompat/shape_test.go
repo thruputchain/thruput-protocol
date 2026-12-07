@@ -318,7 +318,7 @@ const sameNameUnionFile = "namespace hogd { enum CTK { kS = 0, kV = 1 }; union C
 
 // artifactWrapperFile declares the artifact wrapper types the contract-spec
 // digest requires.
-const artifactWrapperFile = "namespace hogd { enum Rv32ArtifactExtensionKind { kSpec = 1 }; struct Rv32ArtifactExtension { unsigned int kind; opaque body<>; }; typedef Rv32ArtifactExtension Rv32ArtifactExtensions<>; struct Rv32ContractSpecExtension { unsigned int v; opaque spec<>; }; }"
+const artifactWrapperFile = "namespace hogd { const kRv32ContractSpecSchemaVersion = 2; enum Rv32ArtifactExtensionKind { kRv32ExtensionContractSpec = 1 }; struct Rv32ArtifactExtension { unsigned int kind; opaque body<>; }; typedef Rv32ArtifactExtension Rv32ArtifactExtensions<>; struct Rv32ContractSpecExtension { unsigned int v; opaque spec<>; }; }"
 
 func TestShapeResolvesSameNamedDeclarationsInDeclaringFile(t *testing.T) {
 	m := model(t, map[string]string{"contract.x": sameNameEnumFile, "contract_spec.x": sameNameUnionFile, "wrapper.x": artifactWrapperFile})
@@ -635,6 +635,42 @@ func TestShapeEnumMemberAsBound(t *testing.T) {
 		"enum E { A = B, B = A }; struct S { opaque b[A]; };",
 	} {
 		if s, err := model(t, map[string]string{"a.x": src}).declShapeChecked("S"); err == nil {
+			t.Fatalf("%s was accepted: %s", src, s)
+		}
+	}
+}
+
+// A constant naming a case is resolved where the constant is declared, where
+// the discriminant enum's member is visible, before any namespace elsewhere:
+// another namespace's constant of the member's name must not capture it.
+func TestShapeUnionLabelAliasResolvesInDeclaringScope(t *testing.T) {
+	api := "namespace api { enum E { OK = 0, BAD = 1 }; const SUCCESS = OK; union U switch (E e) { case SUCCESS: int x; case BAD: void; }; }"
+	const want = "union(enum(0,1);0=>int,1=>void)"
+	for _, files := range []map[string]string{
+		{"api.x": api},
+		{"api.x": api, "other.x": "namespace other { const OK = 7; }"},
+		// The alias is declared at the root, where neither OK is visible:
+		// the discriminant's own case still wins over the other namespace.
+		{"api.x": strings.Replace(api, "const SUCCESS = OK;", "", 1), "root.x": "const SUCCESS = OK;", "other.x": "namespace other { const OK = 7; }"},
+	} {
+		got, err := model(t, files).declShapeChecked("api.U")
+		if err != nil {
+			t.Fatalf("%v: %v", files, err)
+		}
+		if got != want {
+			t.Fatalf("%v: got %s want %s", files, got, want)
+		}
+	}
+	for _, src := range []string{
+		// The alias ends at a member of another enum.
+		"namespace api { enum E { OK = 0, BAD = 1 }; enum F { FINE = 0 }; const SUCCESS = FINE; union U switch (E e) { case SUCCESS: int x; case BAD: void; }; }",
+		// Two members of one name are visible where the alias is declared.
+		"namespace api { enum E { OK = 0, BAD = 1 }; enum F { OK = 5 }; const SUCCESS = OK; union U switch (E e) { case SUCCESS: int x; case BAD: void; }; }",
+		// An int discriminant: the alias ends at an enum member, which the
+		// label rules do not accept, rather than another namespace's constant.
+		"namespace api { enum E { OK = 0 }; const SUCCESS = OK; union U switch (int e) { case SUCCESS: int x; default: void; }; } namespace other { const OK = 7; }",
+	} {
+		if s, err := model(t, map[string]string{"a.x": src}).declShapeChecked("api.U"); err == nil {
 			t.Fatalf("%s was accepted: %s", src, s)
 		}
 	}

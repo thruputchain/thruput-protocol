@@ -1,4 +1,5 @@
 namespace hogd {
+const kRv32ContractSpecSchemaVersion = 2;
 enum Rv32ArtifactExtensionKind { kRv32ExtensionContractSpec = 1 };
 struct Rv32ArtifactExtension {
   unsigned int kind;
