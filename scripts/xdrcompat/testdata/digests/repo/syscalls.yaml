@@ -5,7 +5,18 @@ type_mappings:
     primitive_type: true
   - base_name: "Address"
     rust_name: "Address"
+  - base_name: "Weight"
+    rust_name: "u32"
+    primitive_type: true
 syscalls:
+  - name: charge
+    number: 4
+    since_minor: 0
+    description: "Charges weight."
+    inputs:
+      - name: amount
+        typename: "Weight"
+    errors:
   - name: get_thing
     number: 2
     since_minor: 0

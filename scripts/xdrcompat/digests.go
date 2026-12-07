@@ -26,7 +26,7 @@ const digestFormat = "thruput-program-digests-v1"
 // and procedure are the wire identity; the names are for people reading the
 // file and are not part of any digest.
 type ProcedureDigest struct {
-	Program     int    `json:"program"`
+	Program     uint32 `json:"program"`
 	Version     int    `json:"version"`
 	Procedure   int    `json:"procedure"`
 	ProgramName string `json:"programName"`
@@ -112,7 +112,10 @@ func ComputeDigests(m *Model, syscallsYAML []byte) (*Digests, error) {
 
 func procedureDigests(m *Model) ([]ProcedureDigest, error) {
 	out := []ProcedureDigest{}
-	type wireKey struct{ program, version, procedure int }
+	type wireKey struct {
+		program            uint32
+		version, procedure int
+	}
 	seen := map[wireKey]string{}
 	for _, key := range sortedKeys(m.Programs) {
 		prog := m.Programs[key]
@@ -232,11 +235,44 @@ type syscallArg struct {
 	Optional     bool   `yaml:"optional"`
 }
 
-// canonicalArg carries the layout of an argument's type, never its name.
+// canonicalArg carries the layout of an argument's type, never its name, and
+// how the argument crosses the syscall boundary.
 type canonicalArg struct {
 	Shape        string `json:"shape"`
 	SpanArgument bool   `json:"spanArgument"`
 	Optional     bool   `json:"optional"`
+	Mode         string `json:"mode"`
+}
+
+// Passing modes, as hogd's syscall_spec/gen_syscalls.py decides them: an
+// input whose typename has a primitive_type type mapping and is not optional
+// is one register value; a span is a pointer and length; anything else is an
+// offset into contract memory.
+const (
+	passByValue     = "value"
+	passByReference = "reference"
+	passSpan        = "span"
+)
+
+// implicitErrors are the SyscallErrorCode values every syscall can return
+// without listing them in its errors: success, a bad pointer, an unsupported
+// number, and a non-read-only syscall called from a read-only frame. Each is
+// found by its case name, so renaming one fails generation.
+type implicitErrors struct {
+	Success       int64 `json:"success"`
+	Fault         int64 `json:"fault"`
+	NoSyscall     int64 `json:"noSyscall"`
+	ReadOnlyFrame int64 `json:"readOnlyFrame"`
+}
+
+var implicitErrorNames = []struct {
+	name string
+	set  func(*implicitErrors, int64)
+}{
+	{"kSyscallErrorCodeNone", func(e *implicitErrors, v int64) { e.Success = v }},
+	{"kSyscallErrorCodeFault", func(e *implicitErrors, v int64) { e.Fault = v }},
+	{"kSyscallErrorCodeNoSyscall", func(e *implicitErrors, v int64) { e.NoSyscall = v }},
+	{"kSyscallErrorCodeInvalidSyscallInput", func(e *implicitErrors, v int64) { e.ReadOnlyFrame = v }},
 }
 
 // canonicalMapping is a type mapping keyed by the layout of the type it maps,
@@ -256,9 +292,10 @@ type canonicalSyscall struct {
 }
 
 type canonicalSyscalls struct {
-	InputCount   int                `json:"inputCount"`
-	TypeMappings []canonicalMapping `json:"typeMappings"`
-	Syscalls     []canonicalSyscall `json:"syscalls"`
+	InputCount     int                `json:"inputCount"`
+	ImplicitErrors implicitErrors     `json:"implicitErrors"`
+	TypeMappings   []canonicalMapping `json:"typeMappings"`
+	Syscalls       []canonicalSyscall `json:"syscalls"`
 }
 
 // cPrimitive matches the C scalar names syscalls.yaml uses for primitive
@@ -283,9 +320,19 @@ func argShape(m *Model, typename string) (string, error) {
 	return s, nil
 }
 
-func canonicalArgs(m *Model, args []syscallArg) ([]canonicalArg, error) {
+// canonicalArgs canonicalizes a syscall's inputs (input true) or outputs.
+// primitive holds the base_names whose type mapping sets primitive_type; like
+// hogd, it is matched against the typename as written.
+func canonicalArgs(m *Model, args []syscallArg, input bool, primitive map[string]bool) ([]canonicalArg, error) {
 	out := []canonicalArg{}
 	for _, a := range args {
+		mode := passByReference
+		switch {
+		case a.SpanArgument:
+			mode = passSpan
+		case input && !a.Optional && primitive[a.Typename]:
+			mode = passByValue
+		}
 		// A span argument is raw bytes and may name no type.
 		shape := ""
 		if a.Typename != "" {
@@ -294,7 +341,7 @@ func canonicalArgs(m *Model, args []syscallArg) ([]canonicalArg, error) {
 				return nil, err
 			}
 		}
-		out = append(out, canonicalArg{Shape: shape, SpanArgument: a.SpanArgument, Optional: a.Optional})
+		out = append(out, canonicalArg{Shape: shape, SpanArgument: a.SpanArgument, Optional: a.Optional, Mode: mode})
 	}
 	return out, nil
 }
@@ -311,12 +358,25 @@ func syscallsDigest(m *Model, src []byte) (string, error) {
 		return "", fmt.Errorf("enum %s is not declared", syscallErrorEnum)
 	}
 	c := canonicalSyscalls{InputCount: spec.InputCount}
+	for _, ie := range implicitErrorNames {
+		raw, ok := enum.Cases[ie.name]
+		if !ok {
+			return "", fmt.Errorf("%s has no case %s, which the syscall digest needs", syscallErrorEnum, ie.name)
+		}
+		v, ok := m.constInt(enum.Namespace, raw)
+		if !ok {
+			return "", fmt.Errorf("%s.%s = %q does not evaluate to an integer", syscallErrorEnum, ie.name, raw)
+		}
+		ie.set(&c.ImplicitErrors, v)
+	}
 	mapped := map[string]bool{}
+	primitive := map[string]bool{}
 	for _, tm := range spec.TypeMappings {
 		if mapped[tm.BaseName] {
 			return "", fmt.Errorf("syscalls.yaml: duplicate type_mappings base_name %q", tm.BaseName)
 		}
 		mapped[tm.BaseName] = true
+		primitive[tm.BaseName] = tm.PrimitiveType
 		shape, err := argShape(m, tm.BaseName)
 		if err != nil {
 			return "", fmt.Errorf("type_mappings: %w", err)
@@ -337,11 +397,11 @@ func syscallsDigest(m *Model, src []byte) (string, error) {
 			return "", fmt.Errorf("syscalls.yaml: duplicate syscall number %d", s.Number)
 		}
 		seen[s.Number] = true
-		ins, err := canonicalArgs(m, s.Inputs)
+		ins, err := canonicalArgs(m, s.Inputs, true, primitive)
 		if err != nil {
 			return "", fmt.Errorf("syscall %d: %w", s.Number, err)
 		}
-		outs, err := canonicalArgs(m, s.Outputs)
+		outs, err := canonicalArgs(m, s.Outputs, false, primitive)
 		if err != nil {
 			return "", fmt.Errorf("syscall %d: %w", s.Number, err)
 		}
