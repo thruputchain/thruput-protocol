@@ -308,3 +308,175 @@ func TestShapeTypedefBoolDiscriminant(t *testing.T) {
 		t.Fatalf("%s != %s", x, y)
 	}
 }
+
+// contract.x and contract_spec.x both declare hogd.ContractType: an enum in
+// one, a recursive union in the other. Each file's references resolve to its
+// own declaration; a reference from any other file is ambiguous.
+const sameNameEnumFile = "namespace hogd { enum CT { kA = 0, kB = 1 }; union C switch (CT t) { case kA: int x; case kB: void; }; }"
+const sameNameUnionFile = "namespace hogd { enum CTK { kS = 0, kV = 1 }; union CT switch (CTK v) { case kS: void; case kV: CT inner<>; }; }"
+
+func TestShapeResolvesSameNamedDeclarationsInDeclaringFile(t *testing.T) {
+	m := model(t, map[string]string{"contract.x": sameNameEnumFile, "contract_spec.x": sameNameUnionFile})
+	spec, err := contractSpecDigest(m)
+	if err != nil {
+		t.Fatal(err)
+	}
+	changed := model(t, map[string]string{"contract.x": sameNameEnumFile, "contract_spec.x": strings.Replace(sameNameUnionFile, "case kS: void;", "case kS: int s;", 1)})
+	spec2, err := contractSpecDigest(changed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if spec == spec2 {
+		t.Fatal("giving the contract-spec union's void arm a payload left contractSpec unchanged")
+	}
+	got, err := m.declShapeChecked("hogd.C")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "union(enum(0,1);0=>int,1=>void)"; got != want {
+		t.Fatalf("contract.x's union must switch on its own enum: got %s want %s", got, want)
+	}
+	if s, err := m.declShapeChecked("hogd.CT"); err == nil {
+		t.Fatalf("hogd.CT names two declarations; expected an error, got %s", s)
+	}
+	third := model(t, map[string]string{"contract.x": sameNameEnumFile, "contract_spec.x": sameNameUnionFile, "other.x": "namespace hogd { struct S { CT c; }; }"})
+	if s, err := third.declShapeChecked("hogd.S"); err == nil {
+		t.Fatalf("a reference from a third file is ambiguous; expected an error, got %s", s)
+	}
+}
+
+// An unrelated constant in another namespace must not capture a label that
+// is a case of the discriminant enum.
+func TestShapeUnionLabelPrefersDiscriminantEnum(t *testing.T) {
+	src := "namespace b { enum R { Ok = 0, Bad = 1 }; union U switch (R r) { case Ok: int x; case Bad: void; }; program P { version V { U get(void) = 1; } = 1; } = 0x20000002; }"
+	plain := model(t, map[string]string{"b.x": src})
+	extra := model(t, map[string]string{"a.x": "namespace a { const Ok = 7; }", "b.x": src})
+	var shapes []string
+	for _, m := range []*Model{plain, extra} {
+		p := m.Programs["b.P"].Versions[1].Procs[1]
+		_, ret, err := m.procShapeChecked(p, "b")
+		if err != nil {
+			t.Fatal(err)
+		}
+		shapes = append(shapes, ret)
+	}
+	if shapes[0] != shapes[1] {
+		t.Fatalf("an unrelated namespaced constant changed a procedure shape: %s != %s", shapes[1], shapes[0])
+	}
+	if want := "union(enum(0,1);0=>int,1=>void)"; shapes[0] != want {
+		t.Fatalf("got %s want %s", shapes[0], want)
+	}
+}
+
+// The anonymous body of a typedef is a struct node with an identity of its
+// own, so recursion through it terminates like a named recursive struct.
+func TestShapeRecursiveThroughAnonymousTypedefBody(t *testing.T) {
+	named := model(t, map[string]string{"a.x": "struct T { int v; T *next; };"})
+	anon := model(t, map[string]string{"a.x": "typedef struct { int v; T *next; } T;"})
+	x, err := named.declShapeChecked("T")
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, err := anon.declShapeChecked("T")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x != y || x != "struct(int,optional(recursive#0))" {
+		t.Fatalf("named %s, anonymous %s", x, y)
+	}
+	node := model(t, map[string]string{"a.x": "typedef struct { Node *next; } Node;"})
+	if s, err := node.declShapeChecked("Node"); err != nil || s != "struct(optional(recursive#0))" {
+		t.Fatalf("got %q, %v", s, err)
+	}
+}
+
+func TestShapeTypedefInlineEnumDiscriminant(t *testing.T) {
+	named := model(t, map[string]string{"a.x": "enum Kind { A = 0, B = 1 }; union U switch (Kind k) { case A: int a; case B: void; };"})
+	inline := model(t, map[string]string{"a.x": "typedef enum { A = 0, B = 1 } Kind; union U switch (Kind k) { case A: int a; case B: void; };"})
+	x, err := named.declShapeChecked("U")
+	if err != nil {
+		t.Fatal(err)
+	}
+	y, err := inline.declShapeChecked("U")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if x != y {
+		t.Fatalf("%s != %s", y, x)
+	}
+}
+
+// Equivalent spellings of one scalar hash alike; distinct widths do not.
+func TestShapeCanonicalScalarSpellings(t *testing.T) {
+	a := model(t, map[string]string{"a.x": "struct S { unsigned r; };"})
+	b := model(t, map[string]string{"a.x": "struct S { unsigned int r; };"})
+	x, err := a.declShapeChecked("S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if y, _ := b.declShapeChecked("S"); x != y {
+		t.Fatalf("%s != %s", x, y)
+	}
+	m := model(t, map[string]string{"a.x": "typedef unsigned int Weight; typedef int I32; typedef unsigned hyper U64; typedef hyper I64;"})
+	for c, xdr := range map[string]string{"uint32_t": "Weight", "int32_t": "I32", "uint64_t": "U64", "int64_t": "I64"} {
+		cs, err := argShape(m, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		xs, err := argShape(m, xdr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if cs != xs {
+			t.Fatalf("%s hashes as %q, %s as %q", c, cs, xdr, xs)
+		}
+	}
+	seen := map[string]string{}
+	for _, c := range []string{"uint8_t", "uint16_t", "uint32_t", "uint64_t", "uint128_t", "int8_t", "int16_t", "int32_t", "int64_t", "int128_t", "bool"} {
+		s, err := argShape(m, c)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if prev, dup := seen[s]; dup {
+			t.Fatalf("%s and %s share the shape %q", prev, c, s)
+		}
+		seen[s] = c
+	}
+}
+
+// Program, version and procedure numbers are XDR unsigned 32-bit integers:
+// a leading 0 is octal, 0x is hex.
+func TestRPCNumbersUseXDRRadixAndUint32(t *testing.T) {
+	var _ uint32 = Version{}.Number
+	var _ map[uint32]*Version = Program{}.Versions
+	var _ map[uint32]Proc = Version{}.Procs
+	var _ uint32 = ProcedureDigest{}.Version
+	var _ uint32 = ProcedureDigest{}.Procedure
+	m := newModel()
+	if err := Parse("program P { version V { void a(void) = 0x80000000; void b(void) = 010; void c(void) = 0; } = 017; } = 010;", m, "a.x"); err != nil {
+		t.Fatal(err)
+	}
+	p := m.Programs["P"]
+	if p.Number != 8 {
+		t.Fatalf("program 010 parsed as %d", p.Number)
+	}
+	v := p.Versions[15]
+	if v == nil {
+		t.Fatalf("version 017 is not 15: %v", sortedIntKeys(p.Versions))
+	}
+	if v.Procs[0x80000000].Name != "a" || v.Procs[8].Name != "b" || v.Procs[0].Name != "c" {
+		t.Fatalf("procedures: %v", sortedIntKeys(v.Procs))
+	}
+	for _, src := range []string{
+		"program P { version V { void a(void) = 0x100000000; } = 1; } = 1;",
+		"program P { version V { void a(void) = -1; } = 1; } = 1;",
+		"program P { version V { void a(void) = 08; } = 1; } = 1;",
+		"program P { version V { void a(void) = 1; } = 0x100000000; } = 1;",
+		"program P { version V { void a(void) = 1; } = 09; } = 1;",
+		"program P { version V { void a(void) = 1; } = 1; } = 019;",
+	} {
+		if err := Parse(src, newModel(), "a.x"); err == nil {
+			t.Fatalf("accepted %s", src)
+		}
+	}
+}

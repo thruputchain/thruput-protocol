@@ -1,3 +1,6 @@
+syscall_api_version:
+  major: 1
+  minor: 3
 syscall_input_count: 7
 type_mappings:
   - base_name: "uint32_t"
