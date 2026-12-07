@@ -42,6 +42,7 @@ func (m *Model) carrying(p payload, stack []frame) string {
 func loadPayloads(m *Model, src []byte) (map[spanKey]payload, error) {
 	m.carriers = map[declRef]map[string]payload{}
 	m.bitsets = map[declRef]declRef{}
+	m.codes = map[declRef]map[string][]declRef{}
 	spans := map[spanKey]payload{}
 	// claimed maps each listed struct or union field to the entry that lists
 	// it, so one field cannot be listed both directly and through a typedef.
@@ -61,14 +62,21 @@ func loadPayloads(m *Model, src []byte) (map[spanKey]payload, error) {
 			}
 			continue
 		}
-		if (w[0] != "field" && w[0] != "span") || len(w) != 4 {
-			return nil, fmt.Errorf("%s: want `field <Owner>.<field> <InnerType> one|many`, `span <Syscall>.<argument> <InnerType> one|many` or `bitset <Typedef> <FlagEnum>`, got %q", where, strings.TrimSpace(line))
+		isCodes := w[0] == "codes" && len(w) >= 3
+		if !isCodes && ((w[0] != "field" && w[0] != "span") || len(w) != 4) {
+			return nil, fmt.Errorf("%s: want `field <Owner>.<field> <InnerType> one|many`, `span <Syscall>.<argument> <InnerType> one|many`, `bitset <Typedef> <FlagEnum>` or `codes <Owner>.<field> <Enum> [<Enum> ...]`, got %q", where, strings.TrimSpace(line))
 		}
 		dot := strings.LastIndex(w[1], ".")
 		if dot <= 0 || dot == len(w[1])-1 {
 			return nil, fmt.Errorf("%s: %q is not <name>.<member>", where, w[1])
 		}
 		owner, member := w[1][:dot], w[1][dot+1:]
+		if isCodes {
+			if err := m.addFieldCodes(owner, member, w[2:]); err != nil {
+				return nil, fmt.Errorf("%s: %w", where, err)
+			}
+			continue
+		}
 		var p payload
 		switch w[3] {
 		case "one":
@@ -121,6 +129,58 @@ func (m *Model) addBitset(set, flags string) error {
 	}
 	m.bitsets[s[0]] = e[0]
 	return nil
+}
+
+// addFieldCodes records that the integer field member of the struct or union
+// named owner holds a case of one of the enums named enums. The mapping is
+// declared, never inferred from names or comments.
+func (m *Model) addFieldCodes(owner, member string, enums []string) error {
+	decls := m.declsNamed(owner)
+	if len(decls) != 1 || (decls[0].kind != kindStruct && decls[0].kind != kindUnion) {
+		return fmt.Errorf("codes owner %q must name one struct or union, names %d declarations", owner, len(decls))
+	}
+	r := decls[0]
+	fields, sc := m.fieldsNamed(r, member)
+	if len(fields) == 0 {
+		return fmt.Errorf("%s has no field %q", owner, member)
+	}
+	for _, f := range fields {
+		if !m.isInteger(f.Type, sc, map[declRef]bool{}) {
+			return fmt.Errorf("field %s.%s is not an integer", owner, member)
+		}
+	}
+	if _, dup := m.codes[r][member]; dup {
+		return fmt.Errorf("duplicate codes entry for field %s.%s", owner, member)
+	}
+	var refs []declRef
+	for _, name := range enums {
+		e := m.declsNamed(name)
+		if len(e) != 1 || e[0].kind != kindEnum {
+			return fmt.Errorf("code enum %q of field %s.%s must name one enum", name, owner, member)
+		}
+		for _, prev := range refs {
+			if prev == e[0] {
+				return fmt.Errorf("code enum %q is listed twice for field %s.%s", name, owner, member)
+			}
+		}
+		refs = append(refs, e[0])
+	}
+	if m.codes[r] == nil {
+		m.codes[r] = map[string][]declRef{}
+	}
+	m.codes[r][member] = refs
+	return nil
+}
+
+// codesShape renders the values an integer field may hold: the shapes of its
+// code enums, sorted as text so the order they are listed in is free.
+func (m *Model) codesShape(enums []declRef) string {
+	shapes := make([]string, len(enums))
+	for i, e := range enums {
+		shapes[i] = m.shapeEnum(m.Enums[e.key])
+	}
+	sort.Strings(shapes)
+	return "codes(" + strings.Join(shapes, ",") + ")"
 }
 
 // addFieldPayload records that field member of owner carries p. owner is a
@@ -236,6 +296,25 @@ func (m *Model) isOpaque(t TypeSpec, sc scope, seen map[declRef]bool) bool {
 	}
 	seen[r] = true
 	return m.isOpaque(m.Typedefs[r.key].Type, m.declScope(r), seen)
+}
+
+// isInteger reports whether t is a built-in integer, directly or through
+// typedefs, possibly inside arrays or an optional (each element then holds a
+// code).
+func (m *Model) isInteger(t TypeSpec, sc scope, seen map[declRef]bool) bool {
+	if t.Inline != nil {
+		return false
+	}
+	if isPrimitive(t.Base) {
+		return bitsetBases[canonicalScalar(t.Base)]
+	}
+	m.problems = nil
+	r, ok := m.resolveType(sc, t.Base)
+	if m.takeProblems() != nil || !ok || r.kind != kindTypedef || seen[r] {
+		return false
+	}
+	seen[r] = true
+	return m.isInteger(m.Typedefs[r.key].Type, m.declScope(r), seen)
 }
 
 func sortedSpanKeys(m map[spanKey]payload) []spanKey {

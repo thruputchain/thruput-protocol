@@ -188,6 +188,7 @@ from these forms, with children joined by `,`:
 | `optional(x)`, `fixed[N](x)`, `var<N>(x)` | `*`, `[N]`, `<N>`; `N` is the evaluated decimal. `<>` means the XDR maximum, 4294967295, so `<>` and any spelling of `<0xffffffff>` both give an empty `N`. A bound outside 0..4294967295 is exit 2 |
 | `x` `carrying(one,y)`, `x` `carrying(many,y)` | written directly after the shape `x` of an opaque field or span that `opaque-payloads.txt` lists, with `y` the shape of the type its bytes encode, once or back to back (see Opaque payloads) |
 | `x` `flags(enum(...))` | written directly after the shape `x` of an integer typedef that `opaque-payloads.txt` lists as a bitset, with the values of its flag enum (see Bitsets) |
+| `x` `codes(enum(...),...)` | written directly after the shape `x` of an integer field that `opaque-payloads.txt` lists as holding enum cases, with the shapes of its enums sorted as text (see Enum-valued integers) |
 | `recursive#k` | a reference back to an enclosing `struct(` or `union(` node, with `k` the number of `struct(` and `union(` nodes between them |
 
 A type name is resolved where it is written: in the namespace of the
@@ -329,7 +330,8 @@ same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
 A shape shows only that a field is opaque bytes, so it cannot show that the
 bytes are the XDR of another type, as `ParallelBatch.xdr` holds encoded
 `SignedTransaction`s. `opaque-payloads.txt` at the repository root lists such
-fields and syscall span arguments, one per line (`#` starts a comment):
+fields and syscall span arguments, one per line (`#` starts a comment; the
+file also holds the `bitset` and `codes` entries described below):
 
 ```text
 field <Owner>.<field> <InnerType> one|many
@@ -392,3 +394,34 @@ not listed is not covered; anyone adding one must list it. Listed today:
 `hogd.InvokeFlagSet` (`hogd.InvokeFlag`) and `hogd.StorageDeltaFlagSet`
 (`hogd.StorageDeltaFlags`). `hogd.BitMap` is a set of key IDs with no flag
 enum and is not listed.
+
+### Enum-valued integers
+
+An integer field that holds a case of an enum is only an `int` on the wire,
+so its shape cannot show which value means which code.
+`SchedulerTransactionOutcome.error_code` is an `int` that holds an
+`AuthErrorCode`, a `SchedulerErrorCode` or an `ExecResult`; renumbering
+`SchedulerErrorCode`, or adding a code the gateway has never seen, changes
+what the same bytes mean. `opaque-payloads.txt` declares each such field and
+the enums whose cases it holds:
+
+```text
+codes <Owner>.<field> <Enum> [<Enum> ...]
+```
+
+`<Owner>` must name exactly one struct or union (the field is then an arm or
+the default), not a typedef. The field's type must be a built-in integer
+(`int`, `unsigned int`, `hyper`, `unsigned hyper`), directly or through
+typedefs, or an array or optional of one; then each element holds a code.
+Each `<Enum>` must name exactly one enum. A listed field's shape is its own
+shape followed by `codes(...)`, the shapes of its enums sorted as text and
+joined by `,`, so the order the enums are listed in is free. Changing, adding
+or removing a value of any listed enum changes every digest that reaches the
+field, and renaming a case changes nothing. Which enum a value belongs to
+(here `error_source` says) is not part of the shape. An unknown or wrong-kind
+name, a field that is not an integer, an enum listed twice, a duplicate entry
+and a malformed line are exit 2.
+
+The mapping is declared, never inferred from names or comments. An
+enum-valued integer field that is not listed is not covered; anyone adding
+one must list it. A field typed as the enum needs no entry.
