@@ -23,17 +23,17 @@ allocations as they are, including the odd ones.
 | `0x2233cccc` | Repair | 1, 2 | `repair_deprecated.x` (v1), `repair.x` (v2) | — | no | — |
 | `0x3eef0505` | Discovery | 1 | `discovery_deprecated.x` | chuckd | no | — |
 | `0x3eef0707` | Discovery | 2 | `discovery.x` | — | no | — |
-| `0x4321aaaa` | IndexerBlockExplorer | 1 | `indexer.x` | indexer | no | — |
+| `0x4321aaaa` | IndexerBlockExplorer | 1 | `indexer.x` | indexer | intro only | — |
 | `0x4321aaac` | EventIndexer | 1 | `indexer.x` | event server | no | — |
 | `0x4321abcd` | Catchup | 1 | `catchup.x` | — | no | — |
-| `0x44424757` | DbGateway | 1 | `db_gateway.x` | DB | no | — |
-| `0x56475759` | ViewGateway | 1 | `view_gateway.x` | executor | no | — |
+| `0x44424757` | DbGateway | 1 | `db_gateway.x` | DB | intro only | — |
+| `0x56475759` | ViewGateway | 1 | `view_gateway.x` | executor | intro only | — |
 | `0x76671111` | SchedulerCoord | 1 | `sched_coord.x` | scheduler | no | — |
 | `0x7ee79996` | SchedEvent | 1 | `sched_event.x` | — | no | — |
 | `0x7ee79997` | SchedExec | 1 | `sched_exec.x` | — | no | — |
 | `0x7ee79998` | SchedDb | 1 | `sched_db.x` | — | no | — |
 | `0x7ee79999` | ExecutorSched | 1 | `exec_sched.x` | — | no | — |
-| `0x7ee7aaaa` | SchedGateway | 1 | `sched_gateway.x` | scheduler | no | — |
+| `0x7ee7aaaa` | SchedGateway | 1 | `sched_gateway.x` | scheduler | intro only | — |
 | `0x88887ee7` | DbSched | 1 | `db_sched.x` | — | no | — |
 | `0x8aa81224` | EventExecutor | 1 | `event_rpc.x` | — | no | — |
 | `0x8aa81226` | EventSched | 1 | `event_rpc.x` | — | no | — |
@@ -132,6 +132,10 @@ How the tool applies the gate:
 - xdrcompat reads `rpc-gate.txt` at both the base and the head revision. The
   gated files are the union of both, so a PR cannot ungate a file. Ungating
   takes a separate change.
+- `gate-proc <program-number> <version> <procedure-number>` gates findings
+  affecting that procedure. The program number accepts hex or decimal. Both
+  revisions contribute gates. The four shape intro procedures use this rule
+  so sibling procedures can continue to evolve independently.
 - `retired <program-number> <version>` lines come from the head revision only.
   The program number is hex (`0x20000000`) or decimal, not a name, because two
   programs can share a short name. A retirement lands in the same PR that
