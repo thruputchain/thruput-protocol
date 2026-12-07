@@ -181,7 +181,74 @@ func programKeys(p *Program) []wireKey {
 	return keys
 }
 
+// enumProcedures indexes named enums reached through procedure signatures.
+// Use a local model view so unresolved compatibility types leave no digest diagnostics.
+func enumProcedures(m Model) map[string][]wireKey {
+	m.problems = nil
+	index := make(map[string][]wireKey)
+	for _, p := range m.Programs {
+		for _, v := range p.Versions {
+			for n, proc := range v.Procs {
+				seen := make(map[declRef]bool)
+				sc := scope{p.Namespace, proc.Origin.Path}
+				m.visitType(proc.Ret, sc, seen)
+				for _, arg := range proc.Args {
+					m.visitType(arg, sc, seen)
+				}
+				for r := range seen {
+					if r.kind == kindEnum {
+						index[r.key] = append(index[r.key], wireKey{p.Number, v.Number, n})
+					}
+				}
+			}
+		}
+	}
+	return index
+}
+
+func (m *Model) visitType(t TypeSpec, sc scope, seen map[declRef]bool) {
+	body := t.Inline
+	if body == nil {
+		if isPrimitive(t.Base) {
+			return
+		}
+		r, ok := m.resolveType(sc, t.Base)
+		if !ok || seen[r] {
+			return
+		}
+		seen[r] = true
+		sc = m.declScope(r)
+		switch r.kind {
+		case kindTypedef:
+			m.visitType(m.Typedefs[r.key].Type, sc, seen)
+			return
+		case kindStruct:
+			body = m.Structs[r.key]
+		case kindUnion:
+			body = m.Unions[r.key]
+		}
+	}
+	switch d := body.(type) {
+	case *Struct:
+		for _, f := range d.Fields {
+			m.visitType(f.Type, sc, seen)
+		}
+	case *Union:
+		m.visitType(d.Discriminant.Type, sc, seen)
+		for _, arm := range d.Arms {
+			m.visitType(arm.Field.Type, sc, seen)
+		}
+		if d.Default != nil {
+			m.visitType(d.Default.Type, sc, seen)
+		}
+	}
+}
+
 func Check(base, head *Model) []Finding {
+	return check(base, head, nil)
+}
+
+func check(base, head *Model, g *Gate) []Finding {
 	var out []Finding
 	bbn, hbn := programsByNumber(base), programsByNumber(head)
 	for _, num := range sortedIntKeys(hbn) {
@@ -253,17 +320,34 @@ func Check(base, head *Model) []Finding {
 		}
 	}
 
+	baseProcs, headProcs := enumProcedures(*base), enumProcedures(*head)
 	em := stableMatches(base.Enums, head.Enums, func(d *Enum) (string, string) { return d.Name, d.Origin.Path })
 	for _, bk := range sortedKeys(em) {
 		a, b := base.Enums[bk], head.Enums[em[bk]]
+		keys := append(baseProcs[bk], headProcs[em[bk]]...)
+		f := Finding{procedures: keys, Rule: "R4", Subject: "enum " + a.Name,
+			BaseOrigin: a.Origin.Path, HeadOrigin: b.Origin.Path}
 		for _, c := range sortedKeys(a.Cases) {
 			ov := base.constValue(a.Namespace, a.Cases[c])
 			raw, present := b.Cases[c]
 			nv := head.constValue(b.Namespace, raw)
 			if !present {
-				out = append(out, Finding{Rule: "R4", Subject: "enum " + a.Name, Detail: fmt.Sprintf("case %s = %s was removed", c, ov), Remedy: "enum cases are append-only; retired names stay declared", BaseOrigin: a.Origin.Path, HeadOrigin: b.Origin.Path})
+				f.Detail = fmt.Sprintf("case %s = %s was removed", c, ov)
+				f.Remedy = "enum cases are append-only; retired names stay declared"
+				out = append(out, f)
 			} else if nv != ov {
-				out = append(out, Finding{Rule: "R4", Subject: "enum " + a.Name, Detail: fmt.Sprintf("case %s renumbered %s -> %s", c, ov, nv), Remedy: "never renumber an existing case; append a new one", BaseOrigin: a.Origin.Path, HeadOrigin: b.Origin.Path})
+				f.Detail = fmt.Sprintf("case %s renumbered %s -> %s", c, ov, nv)
+				f.Remedy = "never renumber an existing case; append a new one"
+				out = append(out, f)
+			}
+		}
+		if g != nil && g.matches(f) {
+			for _, c := range sortedKeys(b.Cases) {
+				if _, present := a.Cases[c]; !present {
+					f.Detail = fmt.Sprintf("case %s = %s was added to a closed enum", c, head.constValue(b.Namespace, b.Cases[c]))
+					f.Remedy = "add the value in a new program version"
+					out = append(out, f)
+				}
 			}
 		}
 	}

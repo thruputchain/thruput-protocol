@@ -92,11 +92,11 @@ retired 0x20000000 1
   on stderr (a typo guard, not an error). Gated findings print
   with a `[gated] ` prefix and make the tool exit 3. All other findings stay
   advisory (exit 1). Enums in a gated file are closed: a case added to an
-  existing enum is a gated R4 finding. In other files an added case is not a
-  finding.
+  existing enum is a gated R4 finding. An added case is reported only for a closed enum.
 - `gate-proc <program-number> <version-number> <procedure-number>` gates
   findings affecting this procedure, including signature changes, renames
-  and removal. The program number accepts hex or decimal. The version and
+  and removal. Enums reachable from its arguments or result in either revision
+  are closed, including those declared in other files. The program number accepts hex or decimal. The version and
   procedure numbers are decimal. Both revisions contribute procedure gates.
 - `retired <program-number> <version-number>`: an interface version that was
   removed on purpose. The program number is hex (`0x20000000`) or decimal. It
