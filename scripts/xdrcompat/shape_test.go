@@ -179,6 +179,18 @@ func TestShapeBoolDiscriminant(t *testing.T) {
 	}
 }
 
+func TestBoolUnionLiteralsTakePrecedence(t *testing.T) {
+	for _, labels := range []string{"case TRUE: int x; case FALSE: void;", "case YES: int x; case NO: void;"} {
+		m := model(t, map[string]string{
+			"other.x": "namespace other { const TRUE = 0; const FALSE = 1; }",
+			"wire.x":  "const YES = TRUE; const NO = FALSE; union U switch (bool b) { " + labels + " };",
+		})
+		if got, err := m.declShapeChecked("U"); err != nil || got != "union(bool;0=>void,1=>int)" {
+			t.Errorf("%s: got %q, err %v", labels, got, err)
+		}
+	}
+}
+
 func TestShapeTypedefEnumDiscriminant(t *testing.T) {
 	m := model(t, map[string]string{"a.x": "enum K { A = 3, B = 7 }; typedef K KAlias; union U switch (KAlias k) { case A: int x; case B: void; };"})
 	got, err := m.declShapeChecked("U")

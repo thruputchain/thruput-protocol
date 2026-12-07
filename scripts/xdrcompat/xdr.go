@@ -1051,9 +1051,12 @@ func (m *Model) namedValuesElsewhere(name string) []namedValue {
 // member (returned as member), at a case of the discriminant (term is its
 // name), or at a name nothing declares. An ambiguous name or a cycle is a
 // problem, reported with ok false.
-func (m *Model) labelTerminal(ns, v string, disc *Enum) (term string, member *namedValue, ok bool) {
+func (m *Model) labelTerminal(ns, v string, disc *Enum, isBool bool) (term string, member *namedValue, ok bool) {
 	seen := map[string]bool{}
 	for !isLiteral(v) {
+		if isBool && (v == "TRUE" || v == "FALSE") {
+			return v, nil, true
+		}
 		c := m.namedValuesInScope(ns, v)
 		if len(c) == 0 && disc != nil {
 			if _, isCase := disc.Cases[v]; isCase {
@@ -1456,7 +1459,7 @@ func (m *Model) digestLabel(raw string, sc scope, enum *Enum, isBool bool) (int6
 			return caseValue(v)
 		}
 	}
-	term, member, ok := m.labelTerminal(sc.ns, raw, enum)
+	term, member, ok := m.labelTerminal(sc.ns, raw, enum, isBool)
 	if !ok {
 		return 0, false
 	}
