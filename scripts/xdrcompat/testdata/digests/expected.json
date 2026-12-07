@@ -1,0 +1,40 @@
+{
+  "format": "thruput-program-digests-v1",
+  "procedures": [
+    {
+      "program": 536870913,
+      "version": 1,
+      "procedure": 0,
+      "programName": "Early",
+      "name": "early_ping",
+      "digest": "c97ca51c50c55de5d72dbb77659424eed14b00e6c2206e20ec01e0297a3cfb92"
+    },
+    {
+      "program": 536870913,
+      "version": 2,
+      "procedure": 1,
+      "programName": "Early",
+      "name": "early_get",
+      "digest": "80ff05f02f1bcaf1fb56da36e5df41a082093a5217cabd2d6375e2c98e37df74"
+    },
+    {
+      "program": 2129111722,
+      "version": 1,
+      "procedure": 0,
+      "programName": "SchedGateway",
+      "name": "sched_ping",
+      "digest": "5fe53c995bdbe7a867b93b23d4026d5e6893ae9a4f8635e81f7d02b1eb7952a7"
+    },
+    {
+      "program": 2129111722,
+      "version": 1,
+      "procedure": 2,
+      "programName": "SchedGateway",
+      "name": "sched_call",
+      "digest": "edaa628f717fb486067a8c718a3b022ba5b7560f719f953b627a327342929145"
+    }
+  ],
+  "syscalls": "429f24dc721f136cfae59d6b4b6923851df5fad79c2cfb0b4a0c4e4f72cd3896",
+  "contractSpec": "9a8abc30f93f1e0f0678ccecf936547ab93422b20a0c18ea1f41e37d2a92ad86",
+  "transactionHash": "98690f5e7cb1d380b9847b6a666f0bb55722eb7c036c22706a05ddeb2a18e4e1"
+}

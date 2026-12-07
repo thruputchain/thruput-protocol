@@ -201,6 +201,9 @@ func emitAnnotations(w io.Writer, findings []Finding) {
 }
 
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "digests" {
+		os.Exit(runDigests(os.Args[2:], os.Stdout, os.Stderr))
+	}
 	var (
 		base     = flag.String("base", "", "git ref to compare against (required)")
 		head     = flag.String("head", "HEAD", "git ref under review")
@@ -209,7 +212,7 @@ func main() {
 		annotate = flag.Bool("annotate", false, "also write GitHub Actions warning annotations to stderr")
 	)
 	flag.Usage = func() {
-		fmt.Fprintln(os.Stderr, "usage: xdrcompat --base REF [--head REF] [--repo DIR] [--format text|json] [--annotate]")
+		fmt.Fprintln(os.Stderr, "usage: xdrcompat --base REF [--head REF] [--repo DIR] [--format text|json] [--annotate]\n       xdrcompat digests [--repo DIR] [--check FILE | --out FILE]")
 		flag.PrintDefaults()
 	}
 	flag.Parse()

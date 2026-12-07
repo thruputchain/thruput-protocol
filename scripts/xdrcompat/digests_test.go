@@ -1,0 +1,251 @@
+package main
+
+import (
+	"bytes"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"testing"
+)
+
+const digestRepo = "testdata/digests/repo"
+
+// copyDigestRepo copies the fixture into a temp dir, passing each file through
+// edit, and returns the dir.
+func copyDigestRepo(t *testing.T, edit func(name, content string) string) string {
+	t.Helper()
+	dst := t.TempDir()
+	entries, err := os.ReadDir(digestRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, e := range entries {
+		b, err := os.ReadFile(filepath.Join(digestRepo, e.Name()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := string(b)
+		if edit != nil {
+			s = edit(e.Name(), s)
+		}
+		if err := os.WriteFile(filepath.Join(dst, e.Name()), []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dst
+}
+
+func runDigestsCmd(t *testing.T, args ...string) (int, string, string) {
+	t.Helper()
+	var out, errb bytes.Buffer
+	code := runDigests(args, &out, &errb)
+	return code, out.String(), errb.String()
+}
+
+func generate(t *testing.T, repo string) string {
+	t.Helper()
+	code, out, errs := runDigestsCmd(t, "--repo", repo)
+	if code != 0 {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+	return out
+}
+
+func TestDigestsGolden(t *testing.T) {
+	got := generate(t, digestRepo)
+	want, err := os.ReadFile("testdata/digests/expected.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Fatalf("digest output differs from testdata/digests/expected.json:\n%s", got)
+	}
+	if again := generate(t, digestRepo); again != got {
+		t.Fatal("output is not deterministic")
+	}
+}
+
+func TestDigestsStableUnderRename(t *testing.T) {
+	want := generate(t, digestRepo)
+	renames := strings.NewReplacer(
+		"SpecItem", "RenamedItem", "SpecString", "RenamedString", "kSpecKindA", "kOther",
+		"SpecKind", "RenamedKind", "kMaxName", "kRenamedLimit", "CallArgs", "Arguments",
+		"PingReply", "Pong", "Claim", "Statement", "keyed", "other", "weight", "load",
+	)
+	repo := copyDigestRepo(t, func(name, s string) string {
+		if strings.HasSuffix(name, ".x") {
+			return renames.Replace(s)
+		}
+		return s
+	})
+	if got := generate(t, repo); got != want {
+		t.Fatalf("renaming types changed the digests:\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestDigestsRespondToShapeChange(t *testing.T) {
+	want := generate(t, digestRepo)
+	repo := copyDigestRepo(t, func(name, s string) string {
+		if name == "transaction.x" {
+			return strings.Replace(s, "unsigned hyper nonce", "unsigned int nonce", 1)
+		}
+		return s
+	})
+	got := generate(t, repo)
+	hex := regexp.MustCompile(`"[0-9a-f]{64}"`)
+	if got == want {
+		t.Fatal("shape change did not change the digests")
+	}
+	if g, w := hex.FindAllString(got, -1), hex.FindAllString(want, -1); len(g) != len(w) {
+		t.Fatalf("digest count changed: %d vs %d", len(g), len(w))
+	}
+}
+
+func TestSyscallDigestIgnoresDescriptions(t *testing.T) {
+	want := generate(t, digestRepo)
+	edited := func(from, to string) string {
+		repo := copyDigestRepo(t, func(name, s string) string {
+			if name == "syscalls.yaml" {
+				if !strings.Contains(s, from) {
+					t.Fatalf("fixture lacks %q", from)
+				}
+				return strings.ReplaceAll(s, from, to)
+			}
+			return s
+		})
+		return generate(t, repo)
+	}
+	for _, c := range [][2]string{
+		{"Reads a thing.", "Reads another thing."},
+		{"name: get_thing", "name: renamed_thing"},
+		{"name: key", "name: renamed_arg"},
+		{"since_minor: 0", "since_minor: 1"},
+		{"Bad pointer.", "A different description."},
+	} {
+		if got := edited(c[0], c[1]); got != want {
+			t.Fatalf("editing %q changed the digests", c[0])
+		}
+	}
+	syscallsLine := regexp.MustCompile(`"syscalls": "[0-9a-f]{64}"`)
+	for _, c := range [][2]string{
+		{`typename: "Address"`, `typename: "uint32_t"`},
+		{"number: 2", "number: 3"},
+		{"read_only: true", "read_only: false"},
+		{"returns: false", "returns: true"},
+		{"optional: true", "optional: false"},
+		{"span_argument: true", "span_argument: false"},
+		{"kSyscallErrorCodeFault", "kSyscallErrorCodeNoSyscall"},
+		{"syscall_input_count: 7", "syscall_input_count: 8"},
+		{"primitive_type: true", "primitive_type: false"},
+	} {
+		got := edited(c[0], c[1])
+		if syscallLine(syscallsLine, got) == syscallLine(syscallsLine, want) {
+			t.Fatalf("editing %q left the syscalls digest unchanged", c[0])
+		}
+	}
+}
+
+func syscallLine(re *regexp.Regexp, s string) string { return re.FindString(s) }
+
+func TestSyscallDigestRejectsUnknownErrorCode(t *testing.T) {
+	repo := copyDigestRepo(t, func(name, s string) string {
+		if name == "syscalls.yaml" {
+			return strings.ReplaceAll(s, "kSyscallErrorCodeFault", "kSyscallErrorCodeMissing")
+		}
+		return s
+	})
+	code, _, errs := runDigestsCmd(t, "--repo", repo)
+	if code != 2 || !strings.Contains(errs, "kSyscallErrorCodeMissing") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+}
+
+func TestDigestsErrorOnUnresolvableType(t *testing.T) {
+	repo := copyDigestRepo(t, func(name, s string) string {
+		if name == "sched.x" {
+			return strings.Replace(s, "unsigned int seq", "Unknown seq", 1)
+		}
+		return s
+	})
+	code, _, errs := runDigestsCmd(t, "--repo", repo)
+	if code != 2 || !strings.Contains(errs, "Unknown") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+}
+
+func TestDigestsCheckMode(t *testing.T) {
+	dir := t.TempDir()
+	file := filepath.Join(dir, "program-digests.json")
+
+	if code, _, _ := runDigestsCmd(t, "--repo", digestRepo, "--out", file); code != 0 {
+		t.Fatalf("--out exit %d", code)
+	}
+	if code, _, errs := runDigestsCmd(t, "--repo", digestRepo, "--check", file); code != 0 {
+		t.Fatalf("fresh file: exit %d: %s", code, errs)
+	}
+
+	stale, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stale = []byte(strings.Replace(string(stale), `"syscalls": "`, `"syscalls": "0`, 1))
+	if err := os.WriteFile(file, stale, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	code, _, errs := runDigestsCmd(t, "--repo", digestRepo, "--check", file)
+	if code != 1 || !strings.Contains(errs, "out of date") {
+		t.Fatalf("stale file: exit %d: %s", code, errs)
+	}
+
+	if code, _, _ := runDigestsCmd(t, "--repo", digestRepo, "--check", filepath.Join(dir, "absent.json")); code != 2 {
+		t.Fatalf("missing file: exit %d", code)
+	}
+	if code, _, _ := runDigestsCmd(t, "--repo", digestRepo, "--check", file, "--out", file); code != 2 {
+		t.Fatalf("--check with --out: exit %d", code)
+	}
+}
+
+func TestLoadWorkingTreeSkipsExcludedAndNested(t *testing.T) {
+	repo := copyDigestRepo(t, nil)
+	if err := os.WriteFile(filepath.Join(repo, "discovery_deprecated.x"), []byte("struct Dup { int a; };\nstruct Dup { int b; };"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(repo, "docs"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(repo, "docs", "nested.x"), []byte("struct ??"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m, err := LoadWorkingTree(repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Programs["hogd.SchedGateway"] == nil {
+		t.Fatal("program missing")
+	}
+}
+
+func TestDigestFixtureShapes(t *testing.T) {
+	m, err := LoadWorkingTree(digestRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.declShapeChecked("hogd.Transaction")
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "struct(struct(var<16>(string),enum(0,1),optional(recursive#0))," +
+		"union(enum(0,1);0=>struct(fixed[32](opaque),int),1=>void),unsigned hyper)"
+	if got != want {
+		t.Fatalf("got  %s\nwant %s", got, want)
+	}
+	// The golden transactionHash must be the hash of exactly that shape.
+	golden, err := os.ReadFile("testdata/digests/expected.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(golden), sha256Hex(want)) {
+		t.Fatal("golden transactionHash is not sha256 of the Transaction shape")
+	}
+}

@@ -64,6 +64,13 @@ jobs:
       run: |
         go vet ./...
         go test ./...
+    - name: check program digests
+      # program-digests.json is generated; regenerate it with
+      # `go run . digests --repo ../.. --out ../../program-digests.json`
+      # after a change to a .x file or syscalls.yaml. Runs before the root
+      # `go mod init temp_module` below, like the step above.
+      working-directory: scripts/xdrcompat
+      run: go run . digests --repo ../.. --check ../../program-digests.json
     - name: install yamllint
       run: sudo apt-get install yamllint
     - name: install goxdr

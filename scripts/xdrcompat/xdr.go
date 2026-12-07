@@ -18,6 +18,10 @@ type TypeSpec struct {
 	Base    string
 	Pointer bool
 	Suffix  string
+	// Inline is the anonymous *Struct, *Union or *Enum declared in place of a
+	// type name. Base then holds a flat rendering for the compatibility view;
+	// the digest view reads Inline so that it never sees a type name as text.
+	Inline any
 }
 
 func (t TypeSpec) String() string {
@@ -103,6 +107,9 @@ type Model struct {
 	Typedefs  map[string]*Typedef
 	Constants map[string]*Constant
 	Programs  map[string]*Program
+
+	// problems collects digest-mode failures; see problem.
+	problems []string
 }
 
 func newModel() *Model {
@@ -206,7 +213,8 @@ func parseSuffix(c *cursor) string {
 	return o + b.String() + cl
 }
 func parseTypeSpec(c *cursor) TypeSpec {
-	t := TypeSpec{Base: parseTypeOrInline(c)}
+	t := TypeSpec{}
+	t.Base, t.Inline = parseTypeOrInline(c)
 	t.Pointer = c.accept("*")
 	t.Suffix = parseSuffix(c)
 	return t
@@ -239,18 +247,20 @@ func parseValue(c *cursor, stops ...string) string {
 	}
 	return b.String()
 }
-func parseTypeOrInline(c *cursor) string {
+func parseTypeOrInline(c *cursor) (string, any) {
 	if c.peek(0) == "struct" && c.peek(1) == "{" {
 		c.next()
 		c.expect("{")
 		var f []string
+		var fields []Field
 		for c.peek(0) != "" && c.peek(0) != "}" {
 			d := parseDeclaration(c)
 			f = append(f, d.Type.String())
+			fields = append(fields, d)
 			c.accept(";")
 		}
 		c.expect("}")
-		return "struct{" + strings.Join(f, ";") + "}"
+		return "struct{" + strings.Join(f, ";") + "}", &Struct{Fields: fields}
 	}
 	if c.peek(0) == "union" && c.peek(1) == "switch" {
 		c.next()
@@ -261,12 +271,13 @@ func parseTypeOrInline(c *cursor) string {
 		c.expect("{")
 		a, def := parseArms(c)
 		c.expect("}")
-		return "union<" + d.Type.String() + ">{" + strings.Join(canonicalArms(a, def), ",") + "}"
+		return "union<" + d.Type.String() + ">{" + strings.Join(canonicalArms(a, def), ",") + "}", &Union{Discriminant: d, Arms: a, Default: def}
 	}
 	if c.peek(0) == "enum" && c.peek(1) == "{" {
 		c.next()
 		c.expect("{")
 		var cs []string
+		cases := map[string]string{}
 		for c.peek(0) != "" && c.peek(0) != "}" {
 			n := c.next()
 			v := ""
@@ -274,12 +285,13 @@ func parseTypeOrInline(c *cursor) string {
 				v = parseValue(c, ",", "}")
 			}
 			cs = append(cs, n+"="+v)
+			cases[n] = v
 			c.accept(",")
 		}
 		c.expect("}")
-		return "enum{" + strings.Join(cs, ",") + "}"
+		return "enum{" + strings.Join(cs, ",") + "}", &Enum{Cases: cases}
 	}
-	return parseBase(c)
+	return parseBase(c), nil
 }
 func parseArms(c *cursor) ([]Arm, *Field) {
 	var a []Arm
@@ -562,6 +574,7 @@ func (m *Model) lookup(ns, n string) (string, bool) {
 	}
 	return got, count == 1
 }
+
 // constLookup resolves v by one level, returning the value as declared and
 // whether v named a constant at all. An unresolvable name returns itself.
 func (m *Model) constLookup(ns, v string) (string, bool) {
@@ -604,6 +617,7 @@ func (m *Model) constValue(ns, v string) string {
 	}
 	return cur
 }
+
 // shapeMode selects how much of a declaration the canonical form keeps.
 type shapeMode int
 
@@ -644,12 +658,59 @@ func (m *Model) wireDecl(k string, seen map[string]bool) string {
 	return m.shapeDecl(k, sortedKeys(seen), shapeCompat)
 }
 
+// problem records a construct the digest view cannot reduce to numbers and
+// structure. A digest that embedded the name or raw text instead would change
+// when a type is renamed, so digest callers read the problems through
+// declShapeChecked and procShapeChecked and fail rather than emit it.
+func (m *Model) problem(format string, args ...any) {
+	m.problems = append(m.problems, fmt.Sprintf(format, args...))
+}
+
+func (m *Model) takeProblems() error {
+	if len(m.problems) == 0 {
+		return nil
+	}
+	p := sortedUnique(m.problems)
+	m.problems = nil
+	return fmt.Errorf("cannot canonicalize for a digest: %s", strings.Join(p, "; "))
+}
+
+func sortedUnique(in []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, s := range in {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// isPrimitive reports whether every word of a base type is an XDR built-in,
+// as in `unsigned int` or `opaque`.
+func isPrimitive(b string) bool {
+	w := strings.Fields(b)
+	for _, x := range w {
+		if !typeWords[x] {
+			return false
+		}
+	}
+	return len(w) > 0
+}
+
 // shapeType and shapeDecl carry the declaration stack as a slice so digest
 // mode can name a recursive reference by depth rather than by type name.
 func (m *Model) shapeType(t TypeSpec, ns string, stack []string, mode shapeMode) string {
 	b := t.Base
-	if k, ok := m.lookup(ns, b); ok && m.hasType(k) {
+	switch k, ok := m.lookup(ns, b); {
+	case t.Inline != nil && mode == shapeDigest:
+		b = m.shapeInline(t.Inline, ns, stack)
+	case ok && m.hasType(k):
 		b = m.shapeDecl(k, stack, mode)
+	case mode == shapeDigest && !isPrimitive(b):
+		m.problem("type %q does not resolve to one declaration (referenced from namespace %q)", b, ns)
 	}
 	if t.Pointer {
 		b = "optional(" + b + ")"
@@ -657,7 +718,15 @@ func (m *Model) shapeType(t TypeSpec, ns string, stack []string, mode shapeMode)
 	if t.Suffix != "" {
 		kind, bound := suffixParts(t.Suffix)
 		if bound != "" {
-			bound = m.numeric(ns, bound)
+			if mode == shapeDigest {
+				n, ok := m.constInt(ns, bound)
+				if !ok {
+					m.problem("bound %q does not evaluate to an integer", bound)
+				}
+				bound = strconv.FormatInt(n, 10)
+			} else {
+				bound = m.numeric(ns, bound)
+			}
 		}
 		if kind == "[" {
 			b = "fixed[" + bound + "](" + b + ")"
@@ -666,6 +735,38 @@ func (m *Model) shapeType(t TypeSpec, ns string, stack []string, mode shapeMode)
 		}
 	}
 	return b
+}
+
+// shapeInline renders an anonymous struct, union or enum. It occupies one
+// frame of the declaration stack so recursive depth stays consistent.
+func (m *Model) shapeInline(d any, ns string, stack []string) string {
+	n := append(append([]string(nil), stack...), "")
+	switch d := d.(type) {
+	case *Struct:
+		c := *d
+		c.Namespace = ns
+		return m.shapeStruct(&c, n)
+	case *Union:
+		c := *d
+		c.Namespace = ns
+		return m.shapeUnion(&c, n, shapeDigest)
+	case *Enum:
+		c := *d
+		c.Namespace = ns
+		return m.shapeEnum(&c)
+	}
+	m.problem("unknown inline declaration %T", d)
+	return ""
+}
+func (m *Model) shapeStruct(d *Struct, stack []string) string {
+	p := make([]string, len(d.Fields))
+	for i, f := range d.Fields {
+		p[i] = m.shapeType(f.Type, d.Namespace, stack, shapeDigest)
+	}
+	return "struct(" + strings.Join(p, ",") + ")"
+}
+func (m *Model) shapeEnum(d *Enum) string {
+	return "enum(" + strings.Join(m.enumValues(d), ",") + ")"
 }
 func (m *Model) shapeDecl(k string, stack []string, mode shapeMode) string {
 	for i, x := range stack {
@@ -681,6 +782,9 @@ func (m *Model) shapeDecl(k string, stack []string, mode shapeMode) string {
 		return m.shapeType(d.Type, d.Namespace, n, mode)
 	}
 	if d := m.Structs[k]; d != nil {
+		if mode == shapeDigest {
+			return m.shapeStruct(d, n)
+		}
 		p := make([]string, len(d.Fields))
 		for i, f := range d.Fields {
 			p[i] = m.shapeType(f.Type, d.Namespace, n, mode)
@@ -693,7 +797,7 @@ func (m *Model) shapeDecl(k string, stack []string, mode shapeMode) string {
 		if mode == shapeCompat {
 			return "enum"
 		}
-		return "enum(" + strings.Join(m.enumValues(d), ",") + ")"
+		return m.shapeEnum(d)
 	}
 	if d := m.Unions[k]; d != nil {
 		return m.shapeUnion(d, n, mode)
@@ -701,8 +805,9 @@ func (m *Model) shapeDecl(k string, stack []string, mode shapeMode) string {
 	return k
 }
 
-// enumValues lists an enum's case values sorted numerically; values that do
-// not evaluate sort after the numeric ones, as text.
+// enumValues lists an enum's case values sorted numerically. A value that
+// does not evaluate is a digest problem; it sorts last, as text, so the
+// compat-adjacent callers still get a stable answer.
 func (m *Model) enumValues(e *Enum) []string {
 	type val struct {
 		n  int64
@@ -715,6 +820,8 @@ func (m *Model) enumValues(e *Enum) []string {
 		s := m.constValue(e.Namespace, raw)
 		if ok {
 			s = strconv.FormatInt(n, 10)
+		} else {
+			m.problem("enum case value %q does not evaluate to an integer", raw)
 		}
 		vs = append(vs, val{n, ok, s})
 	}
@@ -739,7 +846,7 @@ func (m *Model) shapeUnion(u *Union, stack []string, mode shapeMode) string {
 	for _, a := range u.Arms {
 		l := make([]string, len(a.Labels))
 		for i, x := range a.Labels {
-			l[i] = m.unionLabelValue(u, x)
+			l[i] = m.unionLabelValue(u, x, mode)
 		}
 		sort.Strings(l)
 		p = append(p, strings.Join(l, "|")+"=>"+m.shapeType(a.Field.Type, u.Namespace, stack, mode))
@@ -750,16 +857,35 @@ func (m *Model) shapeUnion(u *Union, stack []string, mode shapeMode) string {
 	sort.Strings(p)
 	return "union(" + m.shapeType(u.Discriminant.Type, u.Namespace, stack, mode) + ";" + strings.Join(p, ",") + ")"
 }
-func (m *Model) unionLabelValue(u *Union, value string) string {
+func (m *Model) unionLabelValue(u *Union, value string, mode shapeMode) string {
+	raw := value
 	value = m.constValue(u.Namespace, value)
 	if key, ok := m.lookup(u.Namespace, u.Discriminant.Type.Base); ok {
 		if enum := m.Enums[key]; enum != nil {
 			if enumValue, present := enum.Cases[value]; present {
-				return m.numeric(enum.Namespace, enumValue)
+				return m.labelNumber(enum.Namespace, enumValue, raw, mode)
+			}
+			if mode == shapeDigest {
+				if n, ok := m.constInt(u.Namespace, value); ok {
+					return strconv.FormatInt(n, 10)
+				}
+				m.problem("union label %q is not a case of its discriminant enum", raw)
+				return value
 			}
 		}
 	}
-	return m.numeric(u.Namespace, value)
+	return m.labelNumber(u.Namespace, value, raw, mode)
+}
+func (m *Model) labelNumber(ns, v, raw string, mode shapeMode) string {
+	if mode == shapeDigest {
+		n, ok := m.constInt(ns, v)
+		if !ok {
+			m.problem("union label %q does not evaluate to an integer", raw)
+			return v
+		}
+		return strconv.FormatInt(n, 10)
+	}
+	return m.numeric(ns, v)
 }
 
 // procShape is the digest-mode canonical form of a procedure's argument and
@@ -775,6 +901,21 @@ func (m *Model) procShape(p Proc, ns string) (args string, ret string) {
 // declShape is the digest-mode canonical form of the declaration keyed key.
 func (m *Model) declShape(key string) string {
 	return m.shapeDecl(key, nil, shapeDigest)
+}
+
+// procShapeChecked is procShape, failing instead of embedding a name or raw
+// text the digest view could not reduce.
+func (m *Model) procShapeChecked(p Proc, ns string) (args, ret string, err error) {
+	m.problems = nil
+	args, ret = m.procShape(p, ns)
+	return args, ret, m.takeProblems()
+}
+
+// declShapeChecked is declShape with the same guarantee.
+func (m *Model) declShapeChecked(key string) (string, error) {
+	m.problems = nil
+	s := m.declShape(key)
+	return s, m.takeProblems()
 }
 func (m *Model) procWireSignature(p Proc, ns string) string {
 	a := make([]string, len(p.Args))
