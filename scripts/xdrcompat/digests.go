@@ -190,7 +190,30 @@ func contractSpecDigest(m *Model) (string, error) {
 		shapes[i] = s
 	}
 	sort.Strings(shapes)
-	return sha256Hex(strings.Join(shapes, "\n")), nil
+	wrapper := make([]string, len(artifactSpecWrapper))
+	for i, w := range artifactSpecWrapper {
+		c := m.declsNamed(w.key)
+		if len(c) != 1 || c[0].kind != w.kind {
+			return "", fmt.Errorf("%s must be one %s declaration; the contract-spec digest covers it", w.key, w.kind)
+		}
+		s, err := m.declRefShapeChecked(c[0])
+		if err != nil {
+			return "", fmt.Errorf("%s: %w", w.key, err)
+		}
+		wrapper[i] = s
+	}
+	return sha256Hex(strings.Join(shapes, "\n"), strings.Join(wrapper, "\n")), nil
+}
+
+// artifactSpecWrapper lists, in hashing order, the contract.x types a reader
+// decodes to reach the spec in an RV32 artifact: the extension kinds, the
+// extension list that ends the artifact, and the spec extension's body,
+// whose `spec` field the payload list says carries the spec. They are found
+// by name, so renaming one fails generation instead of dropping it.
+var artifactSpecWrapper = []declRef{
+	{kindEnum, "hogd.Rv32ArtifactExtensionKind"},
+	{kindTypedef, "hogd.Rv32ArtifactExtensions"},
+	{kindStruct, "hogd.Rv32ContractSpecExtension"},
 }
 
 // The syscall digest hashes a canonical JSON encoding of the ABI-visible parts
@@ -553,6 +576,13 @@ func runDigests(args []string, stdout, stderr io.Writer) int {
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
+		return 2
+	}
+	// The flag parser stops at the first positional argument, so one before
+	// --check would leave the check unparsed and the run a no-op success.
+	if fs.NArg() != 0 {
+		fmt.Fprintf(stderr, "error: unexpected argument %q (digests takes only flags)\n", fs.Arg(0))
+		fs.Usage()
 		return 2
 	}
 	if *out != "" && *check != "" {

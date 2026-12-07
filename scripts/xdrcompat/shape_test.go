@@ -316,13 +316,17 @@ func TestShapeTypedefBoolDiscriminant(t *testing.T) {
 const sameNameEnumFile = "namespace hogd { enum CT { kA = 0, kB = 1 }; union C switch (CT t) { case kA: int x; case kB: void; }; }"
 const sameNameUnionFile = "namespace hogd { enum CTK { kS = 0, kV = 1 }; union CT switch (CTK v) { case kS: void; case kV: CT inner<>; }; }"
 
+// artifactWrapperFile declares the artifact wrapper types the contract-spec
+// digest requires.
+const artifactWrapperFile = "namespace hogd { enum Rv32ArtifactExtensionKind { kSpec = 1 }; struct Rv32ArtifactExtension { unsigned int kind; opaque body<>; }; typedef Rv32ArtifactExtension Rv32ArtifactExtensions<>; struct Rv32ContractSpecExtension { unsigned int v; opaque spec<>; }; }"
+
 func TestShapeResolvesSameNamedDeclarationsInDeclaringFile(t *testing.T) {
-	m := model(t, map[string]string{"contract.x": sameNameEnumFile, "contract_spec.x": sameNameUnionFile})
+	m := model(t, map[string]string{"contract.x": sameNameEnumFile, "contract_spec.x": sameNameUnionFile, "wrapper.x": artifactWrapperFile})
 	spec, err := contractSpecDigest(m)
 	if err != nil {
 		t.Fatal(err)
 	}
-	changed := model(t, map[string]string{"contract.x": sameNameEnumFile, "contract_spec.x": strings.Replace(sameNameUnionFile, "case kS: void;", "case kS: int s;", 1)})
+	changed := model(t, map[string]string{"contract.x": sameNameEnumFile, "contract_spec.x": strings.Replace(sameNameUnionFile, "case kS: void;", "case kS: int s;", 1), "wrapper.x": artifactWrapperFile})
 	spec2, err := contractSpecDigest(changed)
 	if err != nil {
 		t.Fatal(err)
@@ -596,5 +600,42 @@ func TestShapeDiscriminantThroughLongTypedefChain(t *testing.T) {
 	direct := model(t, map[string]string{"a.x": "enum K { A = 0, B = 1 }; union U switch (K k) { case A: int a; case B: void; };"}).declShape("U")
 	if got != direct {
 		t.Fatalf("%s != %s", got, direct)
+	}
+}
+
+// An enum member is an integer constant wherever one may be written, so it
+// may bound an array; goxdr generates a 16-byte array for this.
+func TestShapeEnumMemberAsBound(t *testing.T) {
+	want := model(t, map[string]string{"a.x": "struct S { opaque b[16]; opaque v<16>; };"}).declShape("S")
+	for _, src := range []string{
+		"enum Size { LIMIT = 16 }; typedef opaque Bytes[LIMIT]; struct S { Bytes b; opaque v<LIMIT>; };",
+		"const SIXTEEN = 0x10; enum Size { LIMIT = SIXTEEN }; struct S { opaque b[LIMIT]; opaque v<LIMIT>; };",
+		"enum Size { LIMIT = 16 }; const N = LIMIT; struct S { opaque b[N]; opaque v<N>; };",
+		"namespace a { enum Size { LIMIT = 16 }; } namespace a { namespace b { struct S { opaque b[LIMIT]; opaque v<LIMIT>; }; } }",
+	} {
+		m := model(t, map[string]string{"a.x": src})
+		key := "S"
+		if strings.Contains(src, "namespace") {
+			key = "a.b.S"
+		}
+		got, err := m.declShapeChecked(key)
+		if err != nil {
+			t.Fatalf("%s: %v", src, err)
+		}
+		if got != want {
+			t.Fatalf("%s: %s != %s", src, got, want)
+		}
+	}
+	for _, src := range []string{
+		// Two enums declare the member: ambiguous.
+		"namespace a { enum E { LIMIT = 1 }; } namespace b { enum F { LIMIT = 2 }; } struct S { opaque b[LIMIT]; };",
+		// A constant and a member of one name in one namespace: ambiguous.
+		"const LIMIT = 1; enum E { LIMIT = 2 }; struct S { opaque b[LIMIT]; };",
+		// Members defined in terms of each other.
+		"enum E { A = B, B = A }; struct S { opaque b[A]; };",
+	} {
+		if s, err := model(t, map[string]string{"a.x": src}).declShapeChecked("S"); err == nil {
+			t.Fatalf("%s was accepted: %s", src, s)
+		}
 	}
 }

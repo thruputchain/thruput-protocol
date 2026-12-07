@@ -485,3 +485,56 @@ func TestSyscallDigestRejectsUntypedNonSpan(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
 }
+
+// The contract-spec digest admits a spec only if its reader can reach it: the
+// CLI decodes the artifact's extension list and the spec extension wrapper
+// before it reads the spec, so a change to either wrapper alone must change
+// the digest.
+func TestContractSpecDigestCoversArtifactWrapper(t *testing.T) {
+	want := generate(t, digestRepo)
+	pick := func(d Digests) string { return d.ContractSpec }
+	for _, c := range []struct{ what, from, to string }{
+		{"a field added to the spec extension", "unsigned int schema_version;", "unsigned int schema_version;\n  unsigned int flags;"},
+		{"the extension kind's width", "unsigned int kind;", "unsigned hyper kind;"},
+		{"the extension list's framing", "Rv32ArtifactExtension Rv32ArtifactExtensions<>", "Rv32ArtifactExtension Rv32ArtifactExtensions[2]"},
+		{"the spec extension's kind value", "kRv32ExtensionContractSpec = 1", "kRv32ExtensionContractSpec = 2"},
+	} {
+		got := generate(t, editFile(t, "contract.x", c.from, c.to))
+		if manifestField(t, got, pick) == manifestField(t, want, pick) {
+			t.Errorf("%s left the contractSpec digest unchanged", c.what)
+		}
+	}
+	// The wrapper's spec field carries the spec, so dropping that entry
+	// changes the digest too.
+	got := generate(t, editFile(t, payloadsFile, "field hogd.Rv32ContractSpecExtension.spec hogd.SpecItem one\n", ""))
+	if manifestField(t, got, pick) == manifestField(t, want, pick) {
+		t.Error("dropping the spec extension's payload entry left the contractSpec digest unchanged")
+	}
+}
+
+// The wrapper types are found by name, so renaming one fails generation
+// rather than silently dropping it from the digest.
+func TestContractSpecDigestRequiresArtifactWrapper(t *testing.T) {
+	for _, name := range []string{"Rv32ArtifactExtensionKind {", "Rv32ArtifactExtensions<>", "Rv32ContractSpecExtension {"} {
+		renamed := strings.Replace(name, "Rv32", "Rv64", 1)
+		code, _, errs := runDigestsCmd(t, "--repo", editFile(t, "contract.x", name, renamed))
+		if code != 2 || !strings.Contains(errs, "Rv32") {
+			t.Fatalf("%s: exit %d: %s", name, code, errs)
+		}
+	}
+}
+
+// The command takes no positional arguments. Go's flag parser stops at the
+// first one, so a stray path before --check would otherwise skip the check.
+func TestDigestsRejectPositionalArguments(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "absent.json")
+	for _, args := range [][]string{
+		{"--repo", digestRepo, "extra"},
+		{digestRepo, "--check", missing},
+	} {
+		code, out, errs := runDigestsCmd(t, args...)
+		if code != 2 || out != "" {
+			t.Fatalf("%q: exit %d, stdout %d bytes: %s", args, code, len(out), errs)
+		}
+	}
+}
