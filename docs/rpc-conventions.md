@@ -182,6 +182,22 @@ and `positions`.
 `ShapeIntroResult`) used by the `*_intro_shapes` procedure in SchedGateway,
 DbGateway, ViewGateway and IndexerBlockExplorer (procedures 6, 4, 3 and 7).
 
+How the two sides use it:
+
+- The client sends, per program, the number and digest of every procedure it
+  will call on that program, the intro procedures included, taking the digests
+  from the `program-digests.json` of the protocol commit it was built from.
+- The server compares them with the digests of the protocol commit it was
+  built from. It answers `SHAPE_INTRO_ACCEPTED`, or `SHAPE_INTRO_MISMATCHED`
+  with one entry per differing procedure. The entry carries the server's
+  digest, or none when the server does not serve that procedure.
+- On `SHAPE_INTRO_ACCEPTED` the client skips the `ProtocolCommit` hash intro.
+  On `PROC_UNAVAIL` the server predates this procedure: the client runs the hash
+  intro as before. On a mismatch the client refuses the connection and reports
+  the procedures and both digests.
+- A protocol-override setting on the client (such as the gateway's
+  `--hogd-protocol`) applies only to that hash-intro fallback.
+
 `program-digests.json` records the shape digest of every procedure plus the
 `syscalls`, `contractSpec` and `transactionHash` digests. CI checks that it is
 current. After changing a `.x` file, `syscalls.yaml` or
