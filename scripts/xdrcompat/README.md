@@ -183,9 +183,12 @@ from these forms, with children joined by `,`:
 Typedefs are transparent. Constants and enum-case labels are resolved to
 integers, so `0x10`, `16` and a constant naming either agree. Anonymous inline
 structs, unions and enums are rendered in place. If a base type does not
-resolve to exactly one declaration, an enum value, array bound or union label
-does not evaluate to an integer, or a union label is not a case of its
-discriminant enum, generation fails with exit 2 instead of embedding the name.
+resolve to exactly one declaration, an enum value or array bound does not
+evaluate to an integer, or a union label is not valid, generation fails with
+exit 2 instead of embedding the name. A union label must be a case of the
+discriminant enum (the discriminant may be a typedef of the enum), a constant,
+or a numeric literal; `TRUE` and `FALSE` are the labels of a `bool`
+discriminant. A duplicate (program, version, procedure) number is also exit 2.
 
 - `procedures[].digest` is SHA-256 of `args + "\x00" + ret`, with `args` the
   argument shapes joined by `,` in declaration order and `void` arguments
@@ -195,9 +198,19 @@ discriminant enum, generation fails with exit 2 instead of embedding the name.
   `contract_spec.x`, sorted as text and joined by `\n`.
 - `syscalls` is SHA-256 of the compact JSON encoding of
   `{inputCount, typeMappings[], syscalls[]}` built from `syscalls.yaml`.
-  `typeMappings` holds `{baseName, primitiveType}` sorted by name. Each
-  syscall holds `number`, `inputs` and `outputs` (`{typename, spanArgument,
-  optional}` in order), `returns` (default true), `readOnly`, and `errors`:
-  the numeric values of its `SyscallErrorCode` codes, sorted. Syscalls are
-  sorted by number. Names, descriptions and `since_minor` are excluded, so
-  editing them changes nothing; every other ABI field changes the digest.
+  Covered: `syscall_input_count`; each type mapping as `{shape,
+  primitiveType}` sorted; each syscall's `number`, `returns` (default true),
+  `readOnly`, and `errors` (the numeric values of its `SyscallErrorCode`
+  codes, sorted); and each input and output as `{shape, spanArgument,
+  optional}` in order. A `shape` is a C scalar name (`uint32_t`, `bool`, ...)
+  as written, otherwise the digest shape of the declaration the type name
+  resolves to (a leading `generated::` is dropped), so changing an argument
+  type's layout changes the digest and renaming it does not. A type name that
+  does not resolve, an unknown key in the file, a duplicate syscall `number`
+  and a duplicate `base_name` are exit 2. Excluded: `syscall_api_version`,
+  `experimental`, `dot_zero_type`, `rust_name`, every `name` and
+  `description`, and `since_minor`; editing them changes nothing. Syscalls are
+  sorted by number.
+- `transactionHash` and `syscalls` find their types by the names
+  `hogd.Transaction` and `hogd.SyscallErrorCode`, so renaming either fails
+  generation (exit 2) rather than being free.

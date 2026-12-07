@@ -119,6 +119,8 @@ program ViewGateway
     ViewGatewayIntroOutcome viewgateway_intro(ProtocolCommit) = 0;
     ViewGatewayResult viewgateway_view(TransactionViewQuery) = 1;
     ViewGatewayBatchResult viewgateway_view_batch(ViewGatewayBatchQuery) = 2;
+    // Introduce the shape digests of the procedures the caller will use.
+    // Accepted, or the list of procedures whose digests differ.
     ShapeIntroResult viewgateway_intro_shapes(ProcedureShapeList) = 3;
   } = 1;
 }

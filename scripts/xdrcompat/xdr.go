@@ -860,21 +860,57 @@ func (m *Model) shapeUnion(u *Union, stack []string, mode shapeMode) string {
 func (m *Model) unionLabelValue(u *Union, value string, mode shapeMode) string {
 	raw := value
 	value = m.constValue(u.Namespace, value)
-	if key, ok := m.lookup(u.Namespace, u.Discriminant.Type.Base); ok {
-		if enum := m.Enums[key]; enum != nil {
-			if enumValue, present := enum.Cases[value]; present {
-				return m.labelNumber(enum.Namespace, enumValue, raw, mode)
+	if mode == shapeDigest && u.Discriminant.Type.Base == "bool" && !u.Discriminant.Type.Pointer && u.Discriminant.Type.Suffix == "" {
+		switch value {
+		case "TRUE":
+			return "1"
+		case "FALSE":
+			return "0"
+		}
+	}
+	var enum *Enum
+	if mode == shapeDigest {
+		enum = m.discriminantEnum(u)
+	} else if key, ok := m.lookup(u.Namespace, u.Discriminant.Type.Base); ok {
+		enum = m.Enums[key]
+	}
+	if enum != nil {
+		if enumValue, present := enum.Cases[value]; present {
+			return m.labelNumber(enum.Namespace, enumValue, raw, mode)
+		}
+		if mode == shapeDigest {
+			if n, ok := m.constInt(u.Namespace, value); ok {
+				return strconv.FormatInt(n, 10)
 			}
-			if mode == shapeDigest {
-				if n, ok := m.constInt(u.Namespace, value); ok {
-					return strconv.FormatInt(n, 10)
-				}
-				m.problem("union label %q is not a case of its discriminant enum", raw)
-				return value
-			}
+			m.problem("union label %q is not a case of its discriminant enum", raw)
+			return value
 		}
 	}
 	return m.labelNumber(u.Namespace, value, raw, mode)
+}
+
+// discriminantEnum returns the enum a union switches on, following typedefs
+// of plain (non-array, non-optional) types, or nil when it is not an enum.
+func (m *Model) discriminantEnum(u *Union) *Enum {
+	t, ns := u.Discriminant.Type, u.Namespace
+	for depth := 0; depth < 32; depth++ {
+		if t.Pointer || t.Suffix != "" || t.Inline != nil {
+			return nil
+		}
+		key, ok := m.lookup(ns, t.Base)
+		if !ok {
+			return nil
+		}
+		if e := m.Enums[key]; e != nil {
+			return e
+		}
+		d := m.Typedefs[key]
+		if d == nil {
+			return nil
+		}
+		t, ns = d.Type, d.Namespace
+	}
+	return nil
 }
 func (m *Model) labelNumber(ns, v, raw string, mode shapeMode) string {
 	if mode == shapeDigest {

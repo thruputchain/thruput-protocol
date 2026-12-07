@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -111,6 +112,8 @@ func ComputeDigests(m *Model, syscallsYAML []byte) (*Digests, error) {
 
 func procedureDigests(m *Model) ([]ProcedureDigest, error) {
 	out := []ProcedureDigest{}
+	type wireKey struct{ program, version, procedure int }
+	seen := map[wireKey]string{}
 	for _, key := range sortedKeys(m.Programs) {
 		prog := m.Programs[key]
 		for vn, ver := range prog.Versions {
@@ -119,6 +122,11 @@ func procedureDigests(m *Model) ([]ProcedureDigest, error) {
 				if err != nil {
 					return nil, fmt.Errorf("%s v%d %s: %w", key, vn, p.Name, err)
 				}
+				wk := wireKey{prog.Number, vn, pn}
+				if first, dup := seen[wk]; dup {
+					return nil, fmt.Errorf("duplicate procedure %#x v%d #%d: %s and %s", prog.Number, vn, pn, first, key+"."+p.Name)
+				}
+				seen[wk] = key + "." + p.Name
 				out = append(out, ProcedureDigest{
 					Program: prog.Number, Version: vn, Procedure: pn,
 					ProgramName: prog.Name, Name: p.Name,
@@ -177,52 +185,125 @@ func contractSpecDigest(m *Model) (string, error) {
 }
 
 // The syscall digest hashes a canonical JSON encoding of the ABI-visible parts
-// of syscalls.yaml: names and descriptions are not ABI.
+// of syscalls.yaml. The structs list every key the file may carry, including
+// the ones excluded from the digest, so that decoding with KnownFields fails
+// on a new key instead of silently leaving it out of the digest.
+//
+// Excluded as not ABI: syscall_api_version (a label for the contract, not the
+// layout), every name and description, since_minor, experimental, dot_zero_type
+// and rust_name.
 type syscallYAML struct {
-	InputCount   int `yaml:"syscall_input_count"`
-	TypeMappings []struct {
-		BaseName      string `yaml:"base_name"`
-		PrimitiveType bool   `yaml:"primitive_type"`
-	} `yaml:"type_mappings"`
-	Syscalls []struct {
-		Number   int          `yaml:"number"`
-		Inputs   []syscallArg `yaml:"inputs"`
-		Outputs  []syscallArg `yaml:"outputs"`
-		Returns  *bool        `yaml:"returns"`
-		ReadOnly bool         `yaml:"read_only"`
-		Errors   []struct {
-			Code string `yaml:"code"`
+	APIVersion struct {
+		Major int `yaml:"major"`
+		Minor int `yaml:"minor"`
+	} `yaml:"syscall_api_version"`
+	InputCount   int           `yaml:"syscall_input_count"`
+	TypeMappings []typeMapping `yaml:"type_mappings"`
+	Syscalls     []struct {
+		Name         string       `yaml:"name"`
+		Description  string       `yaml:"description"`
+		Number       int          `yaml:"number"`
+		SinceMinor   int          `yaml:"since_minor"`
+		Experimental bool         `yaml:"experimental"`
+		DotZeroType  bool         `yaml:"dot_zero_type"`
+		Inputs       []syscallArg `yaml:"inputs"`
+		Outputs      []syscallArg `yaml:"outputs"`
+		Returns      *bool        `yaml:"returns"`
+		ReadOnly     bool         `yaml:"read_only"`
+		Errors       []struct {
+			Code        string `yaml:"code"`
+			Description string `yaml:"description"`
 		} `yaml:"errors"`
 	} `yaml:"syscalls"`
 }
 
+type typeMapping struct {
+	BaseName      string `yaml:"base_name"`
+	RustName      string `yaml:"rust_name"`
+	DotZeroType   bool   `yaml:"dot_zero_type"`
+	PrimitiveType bool   `yaml:"primitive_type"`
+}
+
 type syscallArg struct {
-	Typename     string `yaml:"typename" json:"typename"`
-	SpanArgument bool   `yaml:"span_argument" json:"spanArgument"`
-	Optional     bool   `yaml:"optional" json:"optional"`
+	Name         string `yaml:"name"`
+	Description  string `yaml:"description"`
+	Typename     string `yaml:"typename"`
+	SpanArgument bool   `yaml:"span_argument"`
+	Optional     bool   `yaml:"optional"`
+}
+
+// canonicalArg carries the layout of an argument's type, never its name.
+type canonicalArg struct {
+	Shape        string `json:"shape"`
+	SpanArgument bool   `json:"spanArgument"`
+	Optional     bool   `json:"optional"`
+}
+
+// canonicalMapping is a type mapping keyed by the layout of the type it maps,
+// so that renaming a mapped type does not change the digest.
+type canonicalMapping struct {
+	Shape         string `json:"shape"`
+	PrimitiveType bool   `json:"primitiveType"`
 }
 
 type canonicalSyscall struct {
-	Number   int          `json:"number"`
-	Inputs   []syscallArg `json:"inputs"`
-	Outputs  []syscallArg `json:"outputs"`
-	Returns  bool         `json:"returns"`
-	ReadOnly bool         `json:"readOnly"`
-	Errors   []int64      `json:"errors"`
+	Number   int            `json:"number"`
+	Inputs   []canonicalArg `json:"inputs"`
+	Outputs  []canonicalArg `json:"outputs"`
+	Returns  bool           `json:"returns"`
+	ReadOnly bool           `json:"readOnly"`
+	Errors   []int64        `json:"errors"`
 }
 
 type canonicalSyscalls struct {
-	InputCount   int `json:"inputCount"`
-	TypeMappings []struct {
-		BaseName      string `json:"baseName"`
-		PrimitiveType bool   `json:"primitiveType"`
-	} `json:"typeMappings"`
-	Syscalls []canonicalSyscall `json:"syscalls"`
+	InputCount   int                `json:"inputCount"`
+	TypeMappings []canonicalMapping `json:"typeMappings"`
+	Syscalls     []canonicalSyscall `json:"syscalls"`
+}
+
+// cPrimitive matches the C scalar names syscalls.yaml uses for primitive
+// arguments. They are the layout, so they are hashed as written.
+var cPrimitive = regexp.MustCompile(`^(u?int(8|16|32|64|128)_t|bool)$`)
+
+// argShape reduces a syscall argument's type name to its layout: a C scalar
+// as written, otherwise the digest shape of the declaration it names.
+func argShape(m *Model, typename string) (string, error) {
+	if cPrimitive.MatchString(typename) {
+		return typename, nil
+	}
+	name := strings.TrimPrefix(typename, "generated::")
+	key, ok := m.lookup("", name)
+	if !ok || !m.hasType(key) {
+		return "", fmt.Errorf("syscalls.yaml: argument type %q does not resolve to one declaration", typename)
+	}
+	s, err := m.declShapeChecked(key)
+	if err != nil {
+		return "", fmt.Errorf("syscalls.yaml: argument type %q: %w", typename, err)
+	}
+	return s, nil
+}
+
+func canonicalArgs(m *Model, args []syscallArg) ([]canonicalArg, error) {
+	out := []canonicalArg{}
+	for _, a := range args {
+		// A span argument is raw bytes and may name no type.
+		shape := ""
+		if a.Typename != "" {
+			var err error
+			if shape, err = argShape(m, a.Typename); err != nil {
+				return nil, err
+			}
+		}
+		out = append(out, canonicalArg{Shape: shape, SpanArgument: a.SpanArgument, Optional: a.Optional})
+	}
+	return out, nil
 }
 
 func syscallsDigest(m *Model, src []byte) (string, error) {
 	var spec syscallYAML
-	if err := yaml.Unmarshal(src, &spec); err != nil {
+	dec := yaml.NewDecoder(bytes.NewReader(src))
+	dec.KnownFields(true)
+	if err := dec.Decode(&spec); err != nil {
 		return "", fmt.Errorf("syscalls.yaml: %w", err)
 	}
 	enum := m.Enums[syscallErrorEnum]
@@ -230,13 +311,25 @@ func syscallsDigest(m *Model, src []byte) (string, error) {
 		return "", fmt.Errorf("enum %s is not declared", syscallErrorEnum)
 	}
 	c := canonicalSyscalls{InputCount: spec.InputCount}
+	mapped := map[string]bool{}
 	for _, tm := range spec.TypeMappings {
-		c.TypeMappings = append(c.TypeMappings, struct {
-			BaseName      string `json:"baseName"`
-			PrimitiveType bool   `json:"primitiveType"`
-		}{tm.BaseName, tm.PrimitiveType})
+		if mapped[tm.BaseName] {
+			return "", fmt.Errorf("syscalls.yaml: duplicate type_mappings base_name %q", tm.BaseName)
+		}
+		mapped[tm.BaseName] = true
+		shape, err := argShape(m, tm.BaseName)
+		if err != nil {
+			return "", fmt.Errorf("type_mappings: %w", err)
+		}
+		c.TypeMappings = append(c.TypeMappings, canonicalMapping{shape, tm.PrimitiveType})
 	}
-	sort.Slice(c.TypeMappings, func(i, j int) bool { return c.TypeMappings[i].BaseName < c.TypeMappings[j].BaseName })
+	sort.Slice(c.TypeMappings, func(i, j int) bool {
+		a, b := c.TypeMappings[i], c.TypeMappings[j]
+		if a.Shape != b.Shape {
+			return a.Shape < b.Shape
+		}
+		return !a.PrimitiveType && b.PrimitiveType
+	})
 
 	seen := map[int]bool{}
 	for _, s := range spec.Syscalls {
@@ -244,8 +337,16 @@ func syscallsDigest(m *Model, src []byte) (string, error) {
 			return "", fmt.Errorf("syscalls.yaml: duplicate syscall number %d", s.Number)
 		}
 		seen[s.Number] = true
+		ins, err := canonicalArgs(m, s.Inputs)
+		if err != nil {
+			return "", fmt.Errorf("syscall %d: %w", s.Number, err)
+		}
+		outs, err := canonicalArgs(m, s.Outputs)
+		if err != nil {
+			return "", fmt.Errorf("syscall %d: %w", s.Number, err)
+		}
 		cs := canonicalSyscall{
-			Number: s.Number, Inputs: nonNilArgs(s.Inputs), Outputs: nonNilArgs(s.Outputs),
+			Number: s.Number, Inputs: ins, Outputs: outs,
 			Returns: s.Returns == nil || *s.Returns, ReadOnly: s.ReadOnly, Errors: []int64{},
 		}
 		for _, e := range s.Errors {
@@ -269,13 +370,6 @@ func syscallsDigest(m *Model, src []byte) (string, error) {
 		return "", err
 	}
 	return sha256Hex(string(b)), nil
-}
-
-func nonNilArgs(a []syscallArg) []syscallArg {
-	if a == nil {
-		return []syscallArg{}
-	}
-	return a
 }
 
 // Render is the exact bytes committed as program-digests.json.

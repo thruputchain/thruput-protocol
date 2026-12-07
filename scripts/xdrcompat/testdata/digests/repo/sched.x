@@ -8,3 +8,6 @@ program SchedGateway {
   } = 1;
 } = 0x7ee7aaaa;
 }
+namespace hogd {
+typedef opaque Address[32];
+}
