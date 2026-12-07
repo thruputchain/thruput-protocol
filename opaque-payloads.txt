@@ -1,0 +1,37 @@
+# Opaque fields and syscall span arguments whose bytes are the XDR encoding of
+# a declared type. `xdrcompat digests` reads this file (see
+# scripts/xdrcompat/README.md, "Program digests"): the shape of a listed field
+# or span is followed by the shape of the type it carries, so changing that
+# type changes every digest that reaches the field. An opaque field or span
+# that carries XDR and is not listed here is not covered; list every new one.
+#
+#   field <Owner>.<field> <InnerType> one|many
+#   span <Syscall>.<argument> <InnerType> one|many
+#
+# <Owner> and <InnerType> are qualified names (hogd.Contract), each naming
+# exactly one declaration. <Owner> is a struct, a union (the field is an arm),
+# or a typedef that names a struct or union directly; a typedef entry applies
+# only where the struct or union is reached through that typedef. The field's
+# type must be opaque, through typedefs, or an array or optional of it (each
+# element then carries the type). <Syscall> and <argument> are names in
+# syscalls.yaml, and the argument must be a span. `one` is a single encoding;
+# `many` is several encodings back to back. `#` starts a comment.
+
+# ParallelBatch is generic: its `xdr` holds back-to-back encodings of the item
+# type its typedef names (hogd base/xdr_util.h parallel_batch_to_t).
+field hogd.ParallelSignedTransactionBatch.xdr hogd.SignedTransaction many
+field hogd.ParallelSignedTransactionHashBatch.xdr hogd.SignedTransactionHash many
+field hogd.ParallelNondeterministicProposalDataBatch.xdr hogd.NondeterministicProposalData many
+
+# Complete Contract XDR, decoded by thruput-tools' contract artifact reader.
+field hogd.DbGatewayContractResult.contract_xdr hogd.Contract one
+
+# Each forwarded token is an encoded AuthToken (hogd view.cc decodes it as
+# RegisteredAuthToken, which has AuthToken's wire format).
+field hogd.TransactionViewQuery.forwarded_tokens hogd.AuthToken one
+
+# With schema_version 2, the only schema today, `spec` is a ContractSpec.
+field hogd.Rv32ContractSpecExtension.spec hogd.ContractSpec one
+
+# The host decodes the minted token's root node (syscall_MintAuthToken_inner).
+span MintAuthToken.serialized_auth_token hogd.AuthTokenNode one

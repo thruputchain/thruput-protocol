@@ -1,10 +1,24 @@
 namespace hogd {
 struct PingReply { unsigned int seq; };
 struct CallArgs { Transaction tx; };
+struct Batch {
+  unsigned int counts<>;
+  opaque xdr<>;
+};
+typedef Batch TxBatch;
+typedef Batch ItemBatch;
+union Fetched switch (int status) {
+case 0:
+  opaque blob<>;
+default:
+  void;
+};
 program SchedGateway {
   version SchedGatewayV1 {
     PingReply sched_ping(void) = 0;
     Transaction sched_call(CallArgs, unsigned int) = 2;
+    void sched_submit(TxBatch) = 3;
+    Fetched sched_fetch(ItemBatch) = 4;
   } = 1;
 } = 0x7ee7aaaa;
 }

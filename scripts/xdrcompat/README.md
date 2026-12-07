@@ -149,8 +149,8 @@ stdout as the plain report; `ci-wrapper.sh` passes it and CI consumes both.
 `program-digests.json` at the repository root records, per RPC procedure and
 for three type groups, a SHA-256 of the shape that crosses the wire. Components
 built on different protocol commits compare these to decide whether they
-exchange identical XDR. Regenerate it after any change to a `.x` file or to
-`syscalls.yaml`, from this directory:
+exchange identical XDR. Regenerate it after any change to a `.x` file, to
+`syscalls.yaml` or to `opaque-payloads.txt`, from this directory:
 
 ```console
 go run . digests --repo ../.. --out ../../program-digests.json
@@ -181,7 +181,8 @@ from these forms, with children joined by `,`:
 | `struct(a,b)` | fields in declaration order |
 | `enum(0,1,5)` | case values as decimals, sorted numerically |
 | `union(D;1=>a,2=>b,3=>b,default=>c)` | discriminant shape `D`, then one `label=>payload` pair per case label, sorted by label value as a signed integer, then `default` if present |
-| `optional(x)`, `fixed[N](x)`, `var<N>(x)` | `*`, `[N]`, `<N>`; `N` is the evaluated decimal, empty for an unbounded `<>` |
+| `optional(x)`, `fixed[N](x)`, `var<N>(x)` | `*`, `[N]`, `<N>`; `N` is the evaluated decimal. `<>` means the XDR maximum, 4294967295, so `<>` and any spelling of `<0xffffffff>` both give an empty `N`. A bound outside 0..4294967295 is exit 2 |
+| `x` `carrying(one,y)`, `x` `carrying(many,y)` | written directly after the shape `x` of an opaque field or span that `opaque-payloads.txt` lists, with `y` the shape of the type its bytes encode, once or back to back (see Opaque payloads) |
 | `recursive#k` | a reference back to an enclosing `struct(` or `union(` node, with `k` the number of `struct(` and `union(` nodes between them |
 
 A type name is resolved where it is written: in the namespace of the
@@ -194,8 +195,17 @@ declares may name the one declaration of that name in another namespace. Any
 other case, including two candidates, is exit 2.
 
 Typedefs are transparent. Constants and enum-case labels are resolved to
-integers, so `0x10`, `16`, `1'6` and a constant naming any of them agree
-(`'` is a digit separator, as in `2'000'000`). Anonymous inline structs,
+integers, so `0x10`, `020`, `16`, `1'6` and a constant naming any of them
+agree. An integer literal is read with XDR's radix rules: an optional `-`,
+then `0x` hex, any other leading `0` octal, else decimal, with `'` as a digit
+separator between digits (`2'000'000`); `0b`, `0o` and `_` are not XDR and are
+exit 2. A constant name is resolved like a type name, from the namespace where
+it is written out to the root, then as the one constant of that name in
+another namespace; two candidates are exit 2. A constant that names another
+constant (`const N = BASE;`) is followed hop by hop, each hop resolved where
+the constant holding it is declared, so a root `N = BASE` means the root
+`BASE` even when used inside a namespace that declares its own `BASE`. A cycle
+of constants is exit 2. Anonymous inline structs,
 unions and enums are rendered in place. If a base type does not resolve to
 exactly one declaration, an enum value or array bound does not evaluate to an
 integer, or a union label is not valid, generation fails with exit 2 instead
@@ -203,7 +213,7 @@ of embedding the name. A union label is looked up first among the cases of the
 discriminant enum, so a constant of the same name elsewhere cannot capture
 it; otherwise it must be a constant naming such a case, a constant, or a
 numeric literal. `TRUE` and `FALSE` are the labels of a `bool` discriminant.
-The discriminant may reach the enum or `bool` through typedefs, and the enum
+The discriminant may reach the enum or `bool` through any number of typedefs, and the enum
 may be the anonymous body of a typedef (`typedef enum { A = 0 } Kind;`). Two labels with one value are exit 2. Because each label is its own
 pair, `case A: case B: void;` and separate `case A: void; case B: void;` arms
 have one shape. A duplicate (program, version, procedure) number is also
@@ -255,11 +265,14 @@ struct does. A cycle made of typedefs alone has no such node and is exit 2.
   rest (`uint8_t`, `int128_t`, `bool`, ...), so `uint32_t` and a typedef of
   `unsigned int` hash alike and only `mode` tells a by-value input from a
   by-reference one; otherwise the digest shape of the declaration the type name
-  resolves to from the root namespace (a leading `generated::` is
-  dropped), so changing an argument
-  type's layout changes the digest and renaming it does not. A type name that
-  does not resolve, an unknown key in the file, a duplicate syscall `number`
-  and a duplicate `base_name` are exit 2. Excluded:
+  resolves to from namespace `hogd`, where hogd's generated syscall code
+  writes it, then the root (a leading `generated::` is dropped), so a root
+  type of the same name cannot capture it, changing an argument type's layout
+  changes the digest, and renaming it does not. A span argument may have no
+  `typename`; its `shape` is then empty, followed by `carrying(...)` when
+  `opaque-payloads.txt` lists it. A type name that does not resolve, a
+  non-span argument with no `typename`, an unknown key in the file, a
+  duplicate syscall `number` and a duplicate `base_name` are exit 2. Excluded:
   `experimental`, `dot_zero_type`, `rust_name`, every `name` and
   `description`, and `since_minor`; editing them changes nothing. Syscalls are
   sorted by number.
@@ -267,3 +280,46 @@ struct does. A cycle made of typedefs alone has no such node and is exit 2.
   `hogd.Transaction` and `hogd.SyscallErrorCode`, and the implicit result
   codes by their case names, so renaming any of them fails generation
   (exit 2) rather than being free.
+
+### Opaque payloads
+
+A shape shows only that a field is opaque bytes, so it cannot show that the
+bytes are the XDR of another type, as `ParallelBatch.xdr` holds encoded
+`SignedTransaction`s. `opaque-payloads.txt` at the repository root lists such
+fields and syscall span arguments, one per line (`#` starts a comment):
+
+```text
+field <Owner>.<field> <InnerType> one|many
+span <Syscall>.<argument> <InnerType> one|many
+```
+
+- `<Owner>` and `<InnerType>` are qualified names that must each name exactly
+  one declaration. `<Owner>` is a struct, a union (the field is an arm or the
+  default), or a typedef that names a struct or union directly. A typedef entry
+  applies only where the struct or union is reached through that typedef, so
+  `ParallelSignedTransactionBatch` and `ParallelSignedTransactionHashBatch`
+  each say what the shared `ParallelBatch.xdr` carries under their name. A
+  field listed both directly and through a typedef is exit 2.
+- The field's type must be `opaque`, directly or through typedefs, or an array
+  or optional of it; then each element carries the type.
+- `<Syscall>` and `<argument>` are the `name`s in `syscalls.yaml`; the
+  argument must be a span of exactly one syscall of that name.
+- `one` is a single encoding; `many` is several, back to back.
+
+A listed field's shape is its own shape followed by `carrying(one,y)` or
+`carrying(many,y)`, with `y` the digest shape of `<InnerType>`, resolved with
+the enclosing declarations on the stack, so a carried type that refers back
+to one of them is `recursive#k`. A listed span's `shape` gets the same suffix.
+So changing the carried type changes every digest that reaches the field,
+renaming it (in the `.x` files and this list together) changes nothing, and a
+change from `one` to `many` changes the digest. An unknown owner, field,
+syscall or argument, an inner type that does not name exactly one
+declaration, a field that is not opaque, an argument that is not a span, a
+duplicate entry, a malformed line and a missing file are exit 2.
+
+The list is maintained by hand. An opaque field or span that carries XDR and
+is not listed is not covered: changing the type it carries changes no digest.
+Anyone adding an opaque field or span that carries XDR must list it. Opaque
+bytes whose type depends on the contract or on a selector (calldata, return
+buffers, auth token payloads, retrocausal queue entries) have no single type
+and are not listed.

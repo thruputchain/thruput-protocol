@@ -1,6 +1,7 @@
 package main
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -478,5 +479,122 @@ func TestRPCNumbersUseXDRRadixAndUint32(t *testing.T) {
 		if err := Parse(src, newModel(), "a.x"); err == nil {
 			t.Fatalf("accepted %s", src)
 		}
+	}
+}
+
+// A constant alias is resolved where the constant that holds it is declared,
+// not where the alias is used: hogd.S uses root N = BASE, which is root BASE,
+// whatever hogd declares under that name.
+func TestShapeConstantAliasResolvesInDeclaringNamespace(t *testing.T) {
+	src := func(base string) map[string]string {
+		return map[string]string{"a.x": "const BASE = " + base + "; const N = BASE;\nnamespace hogd { const BASE = 8; struct S { opaque data[N]; }; }"}
+	}
+	got, err := model(t, src("4")).declShapeChecked("hogd.S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "struct(fixed[4](opaque))" {
+		t.Fatalf("got %s, want struct(fixed[4](opaque))", got)
+	}
+	moved, err := model(t, src("5")).declShapeChecked("hogd.S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if moved == got {
+		t.Fatal("changing the root constant the alias names left the shape unchanged")
+	}
+}
+
+// Each hop of an alias chain is resolved from the namespace of the constant
+// that wrote it, out through its enclosing namespaces.
+func TestShapeConstantAliasChainAcrossNamespaces(t *testing.T) {
+	m := model(t, map[string]string{"a.x": "const W = 3;\nnamespace a { const W = 7; const N = W; }\nnamespace b { const W = 9; const M = N; struct S { opaque d[M]; }; }"})
+	got, err := m.declShapeChecked("b.S")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != "struct(fixed[7](opaque))" {
+		t.Fatalf("got %s, want struct(fixed[7](opaque))", got)
+	}
+}
+
+// A constant no enclosing namespace declares, with two declarations
+// elsewhere, is a problem rather than a pick.
+func TestShapeConstantAmbiguousAcrossNamespaces(t *testing.T) {
+	m := model(t, map[string]string{"a.x": "namespace a { const N = 1; }\nnamespace b { const N = 2; }\nnamespace c { struct S { opaque d[N]; }; }"})
+	if s, err := m.declShapeChecked("c.S"); err == nil {
+		t.Fatalf("ambiguous constant gave %s", s)
+	}
+}
+
+// A constant cycle is a problem, never a value.
+func TestShapeConstantCycleIsProblem(t *testing.T) {
+	m := model(t, map[string]string{"a.x": "const A = B; const B = A; struct S { opaque d[A]; };"})
+	if s, err := m.declShapeChecked("S"); err == nil {
+		t.Fatalf("constant cycle gave %s", s)
+	}
+}
+
+// Integer literals follow XDR: 0x hex, a leading 0 octal, else decimal, with
+// ' separators. 0b and 0o are not XDR and are problems.
+func TestShapeIntegerLiteralsUseXDRRadix(t *testing.T) {
+	for lit, want := range map[string]string{"010": "8", "0x10": "16", "0X10": "16", "1'6": "16", "16": "16", "0": "0"} {
+		m := model(t, map[string]string{"a.x": "struct S { opaque d[" + lit + "]; };"})
+		got, err := m.declShapeChecked("S")
+		if err != nil {
+			t.Fatalf("%s: %v", lit, err)
+		}
+		if got != "struct(fixed["+want+"](opaque))" {
+			t.Fatalf("%s: got %s", lit, got)
+		}
+	}
+	for _, lit := range []string{"0b10", "0B10", "0o7", "0O7", "08", "1_000"} {
+		m := model(t, map[string]string{"a.x": "const N = " + lit + "; struct S { opaque d[N]; };"})
+		if s, err := m.declShapeChecked("S"); err == nil {
+			t.Fatalf("%s was accepted: %s", lit, s)
+		}
+	}
+}
+
+// `<>` is the maximum bound, 2^32-1, so spelling it out encodes the same.
+func TestShapeOmittedAndMaximumBoundsAgree(t *testing.T) {
+	want := model(t, map[string]string{"a.x": "struct S { string s<>; opaque o<>; int a<>; };"}).declShape("S")
+	for _, b := range []string{"0xffffffff", "0xFFFFFFFF", "4294967295", "037777777777", "4'294'967'295", "kMax"} {
+		m := model(t, map[string]string{"a.x": "const kMax = 0xffffffff; struct S { string s<" + b + ">; opaque o<" + b + ">; int a<" + b + ">; };"})
+		got, err := m.declShapeChecked("S")
+		if err != nil {
+			t.Fatalf("%s: %v", b, err)
+		}
+		if got != want {
+			t.Fatalf("%s: %s != %s", b, got, want)
+		}
+	}
+	if smaller := model(t, map[string]string{"a.x": "struct S { string s<0xfffffffe>; opaque o<>; int a<>; };"}).declShape("S"); smaller == want {
+		t.Fatal("a smaller bound has the shape of the maximum")
+	}
+	for _, b := range []string{"<0x100000000>", "<-1>", "[0x100000000]", "[-1]"} {
+		m := model(t, map[string]string{"a.x": "struct S { opaque o" + b + "; };"})
+		if s, err := m.declShapeChecked("S"); err == nil {
+			t.Fatalf("bound %s was accepted: %s", b, s)
+		}
+	}
+}
+
+// A discriminant may reach its enum through any number of typedefs.
+func TestShapeDiscriminantThroughLongTypedefChain(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("enum K { A = 0, B = 1 };\ntypedef K T0;\n")
+	const n = 40
+	for i := 1; i <= n; i++ {
+		b.WriteString("typedef T" + strconv.Itoa(i-1) + " T" + strconv.Itoa(i) + ";\n")
+	}
+	b.WriteString("union U switch (T" + strconv.Itoa(n) + " k) { case A: int a; case B: void; };")
+	got, err := model(t, map[string]string{"a.x": b.String()}).declShapeChecked("U")
+	if err != nil {
+		t.Fatal(err)
+	}
+	direct := model(t, map[string]string{"a.x": "enum K { A = 0, B = 1 }; union U switch (K k) { case A: int a; case B: void; };"}).declShape("U")
+	if got != direct {
+		t.Fatalf("%s != %s", got, direct)
 	}
 }
