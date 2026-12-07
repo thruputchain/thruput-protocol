@@ -9,7 +9,7 @@ namespace hogd
 // sends the digests of the procedures it will call; the server accepts them
 // or names the mismatches.  See program-digests.json for the digest values.
 
-typedef opaque ShapeDigest[32];
+typedef opaque ShapeDigest[32]; // #[rust(newtype)] #[rust(no_debug)]
 
 struct ProcedureShape
 {
