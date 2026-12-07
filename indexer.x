@@ -4,6 +4,7 @@
 %#include "event.hh"
 %#include "network.hh"
 %#include "pagination.hh"
+%#include "shape_intro.hh"
 %#include "transaction.hh"
 %#include "types.hh"
 
@@ -310,6 +311,8 @@ program IndexerBlockExplorer
     // Paginated transaction refs committed at exactly the requested height.
     // Hydrate via get_transaction_info.
     TransactionRefPageResult get_transactions_by_block(BlockTransactionQuery) = 6;
+
+    ShapeIntroResult indexer_block_explorer_intro_shapes(ProcedureShapeList) = 7;
   } = 1;
 }
 = 0x4321aaaa;
