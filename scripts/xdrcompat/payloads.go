@@ -10,7 +10,7 @@ import (
 // XDR of a declared type. Their own shape is only bytes, so without the list a
 // change to the carried type would leave every digest that reaches them
 // unchanged while the receiver could no longer decode what it is sent.
-const payloadsFile = "opaque-payloads.txt"
+const payloadsFile = "digest-annotations.txt"
 
 // payload says what a listed opaque field or span carries: the XDR of inner,
 // once (one) or several encodings back to back (many).
