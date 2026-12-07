@@ -150,7 +150,7 @@ stdout as the plain report; `ci-wrapper.sh` passes it and CI consumes both.
 for three type groups, a SHA-256 of the shape that crosses the wire. Components
 built on different protocol commits compare these to decide whether they
 exchange identical XDR. Regenerate it after any change to a `.x` file, to
-`syscalls.yaml` or to `opaque-payloads.txt`, from this directory:
+`syscalls.yaml` or to `digest-annotations.txt`, from this directory:
 
 ```console
 go run . digests --repo ../.. --out ../../program-digests.json
@@ -189,9 +189,9 @@ with children joined by `,`:
 | `enum(0,1,5)` | case values as decimals, sorted numerically |
 | `union(D;1=>a,2=>b,3=>b,default=>c)` | discriminant shape `D`, then one `label=>payload` pair per case label, sorted by label value as a signed integer, then `default` if present |
 | `optional(x)`, `fixed[N](x)`, `var<N>(x)` | `*`, `[N]`, `<N>`; `N` is the evaluated decimal. `<>` means the XDR maximum, 4294967295, so `<>` and any spelling of `<0xffffffff>` both give an empty `N`. A bound outside 0..4294967295 is exit 2 |
-| `x` `carrying(one,y)`, `x` `carrying(many,y)` | written directly after the shape `x` of an opaque field or span that `opaque-payloads.txt` lists, with `y` the shape of the type its bytes encode, once or back to back (see Opaque payloads) |
-| `x` `flags(enum(...))` | written directly after the shape `x` of an integer typedef that `opaque-payloads.txt` lists as a bitset, with the values of its flag enum (see Bitsets) |
-| `x` `codes(enum(...),...)` | written directly after the shape `x` of an integer field that `opaque-payloads.txt` lists as holding enum cases, with the shapes of its enums sorted as text (see Enum-valued integers) |
+| `x` `carrying(one,y)`, `x` `carrying(many,y)` | written directly after the shape `x` of an opaque field or span that `digest-annotations.txt` lists, with `y` the shape of the type its bytes encode, once or back to back (see Opaque payloads) |
+| `x` `flags(enum(...))` | written directly after the shape `x` of an integer typedef that `digest-annotations.txt` lists as a bitset, with the values of its flag enum (see Bitsets) |
+| `x` `codes(enum(...),...)` | written directly after the shape `x` of an integer field that `digest-annotations.txt` lists as holding enum cases, with the shapes of its enums sorted as text (see Enum-valued integers) |
 | `recursive#k` | a reference back to an enclosing `struct(` or `union(` node, with `k` the number of `struct(` and `union(` nodes between them |
 
 A type name is resolved where it is written: in the namespace of the
@@ -251,7 +251,7 @@ only they count towards `k`; they are the nodes that open with `struct(` or
 the cycle reaches the struct or union that closes it. Adding or removing a
 typedef on a cycle therefore changes nothing, while pointing at a different
 struct does. A cycle made of typedefs alone has no such node and is exit 2.
-A struct or union reached through a typedef that `opaque-payloads.txt` lists
+A struct or union reached through a typedef that `digest-annotations.txt` lists
 is a different node from the same declaration reached with other payloads
 (see Opaque payloads), so it is `recursive#k` only when it comes back with the
 same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
@@ -290,7 +290,7 @@ same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
   - The shape of the typedef `hogd.Rv32ArtifactExtensions` (the extension
     list).
   - The shape of the struct `hogd.Rv32ContractSpecExtension`, whose `spec`
-    field `opaque-payloads.txt` lists as carrying the spec.
+    field `digest-annotations.txt` lists as carrying the spec.
   - `schemaVersion=N`, with `N` the value of the constant
     `hogd.kRv32ContractSpecSchemaVersion`, the one `schema_version` a reader
     accepts. A new schema with the same layout still changes what a reader
@@ -333,7 +333,7 @@ same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
   type of the same name cannot capture it, changing an argument type's layout
   changes the digest, and renaming it does not. A span argument may have no
   `typename`; its `shape` is then empty, followed by `carrying(...)` when
-  `opaque-payloads.txt` lists it. A type name that does not resolve, a
+  `digest-annotations.txt` lists it. A type name that does not resolve, a
   non-span argument with no `typename`, an unknown key in the file, a second
   YAML document, a duplicate syscall `number` and a duplicate `base_name` are
   exit 2. Excluded:
@@ -350,7 +350,7 @@ same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
 
 A shape shows only that a field is opaque bytes, so it cannot show that the
 bytes are the XDR of another type, as `ParallelBatch.xdr` holds encoded
-`SignedTransaction`s. `opaque-payloads.txt` at the repository root lists such
+`SignedTransaction`s. `digest-annotations.txt` at the repository root lists such
 fields and syscall span arguments, one per line (`#` starts a comment; the
 file also holds the `bitset` and `codes` entries described below):
 
@@ -395,7 +395,7 @@ and are not listed.
 An integer typedef that holds a set of flags is only `unsigned int` on the
 wire, so its shape cannot show which bit means which flag. Moving
 `StorageDeltaFlags.ExclusiveLock` from bit 1 to bit 2 changes what both sides
-mean by the same bytes. `opaque-payloads.txt` declares each such typedef and
+mean by the same bytes. `digest-annotations.txt` declares each such typedef and
 the enum whose values are its bits:
 
 ```text
@@ -423,7 +423,7 @@ so its shape cannot show which value means which code.
 `SchedulerTransactionOutcome.error_code` is an `int` that holds an
 `AuthErrorCode`, a `SchedulerErrorCode` or an `ExecResult`; renumbering
 `SchedulerErrorCode`, or adding a code the gateway has never seen, changes
-what the same bytes mean. `opaque-payloads.txt` declares each such field and
+what the same bytes mean. `digest-annotations.txt` declares each such field and
 the enums whose cases it holds:
 
 ```text

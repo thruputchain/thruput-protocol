@@ -185,11 +185,11 @@ DbGateway, ViewGateway and IndexerBlockExplorer (procedures 6, 4, 3 and 7).
 `program-digests.json` records the shape digest of every procedure plus the
 `syscalls`, `contractSpec` and `transactionHash` digests. CI checks that it is
 current. After changing a `.x` file, `syscalls.yaml` or
-`opaque-payloads.txt`, regenerate it from `scripts/xdrcompat` with
+`digest-annotations.txt`, regenerate it from `scripts/xdrcompat` with
 `go run . digests --repo ../.. --out ../../program-digests.json`. See that
 directory's README for what each digest covers.
 
 A shape cannot show what opaque bytes hold or what an integer means. When you
 add an opaque field or syscall span that carries XDR of a declared type, a
 bitset typedef, or an integer field that holds a case of an enum, list it in
-`opaque-payloads.txt`, or changing what it carries will change no digest.
+`digest-annotations.txt`, or changing what it carries will change no digest.

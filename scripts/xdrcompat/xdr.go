@@ -114,17 +114,17 @@ type Model struct {
 	problems []string
 
 	// carriers holds, per struct, union or typedef, the opaque fields whose
-	// bytes are XDR of a declared type (opaque-payloads.txt). Digest mode
+	// bytes are XDR of a declared type (digest-annotations.txt). Digest mode
 	// only; nil when no payload list was loaded.
 	carriers map[declRef]map[string]payload
 
 	// bitsets maps each integer typedef that holds a bitset to the flag enum
-	// whose values are its bits (opaque-payloads.txt `bitset` entries).
+	// whose values are its bits (digest-annotations.txt `bitset` entries).
 	// Digest mode only.
 	bitsets map[declRef]declRef
 
 	// codes maps, per struct or union, each integer field that holds a case
-	// of an enum to the enums whose values it may hold (opaque-payloads.txt
+	// of an enum to the enums whose values it may hold (digest-annotations.txt
 	// `codes` entries). Digest mode only.
 	codes map[declRef]map[string][]declRef
 }
