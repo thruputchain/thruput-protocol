@@ -332,3 +332,94 @@ func TestSyscallDigestRejectsDuplicateTypeMapping(t *testing.T) {
 		t.Fatalf("exit %d: %s", code, errs)
 	}
 }
+
+var syscallsDigestLine = regexp.MustCompile(`"syscalls": "[0-9a-f]{64}"`)
+
+// assertOnlySyscallsChanged fails unless got and want differ in the syscalls
+// digest and nowhere else.
+func assertOnlySyscallsChanged(t *testing.T, got, want, what string) {
+	t.Helper()
+	g, w := syscallLine(syscallsDigestLine, got), syscallLine(syscallsDigestLine, want)
+	if g == w {
+		t.Fatalf("%s left the syscalls digest unchanged", what)
+	}
+	if strings.Replace(got, g, w, 1) != want {
+		t.Fatalf("%s altered more than the syscalls digest", what)
+	}
+}
+
+// Weight and RuntimeMemoryLength are both unsigned int, but only Weight's
+// type mapping is primitive_type, so swapping one for the other moves the
+// argument from a register value to a memory offset.
+func TestSyscallDigestCoversPassingMode(t *testing.T) {
+	want := generate(t, digestRepo)
+	got := generate(t, editFile(t, "syscalls.yaml", `typename: "Weight"`, `typename: "RuntimeMemoryLength"`))
+	assertOnlySyscallsChanged(t, got, want, "replacing a by-value input with a by-reference one of the same layout")
+}
+
+// An optional argument is passed as a pointer even when its type is primitive.
+func TestSyscallDigestPassingModeOfOptional(t *testing.T) {
+	m, err := LoadWorkingTree(digestRepo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	prim := map[string]bool{"uint32_t": true}
+	for _, c := range []struct {
+		arg   syscallArg
+		input bool
+		want  string
+	}{
+		{syscallArg{Typename: "uint32_t"}, true, "value"},
+		{syscallArg{Typename: "uint32_t", Optional: true}, true, "reference"},
+		{syscallArg{Typename: "uint32_t"}, false, "reference"},
+		{syscallArg{Typename: "Address"}, true, "reference"},
+		{syscallArg{SpanArgument: true}, true, "span"},
+	} {
+		got, err := canonicalArgs(m, []syscallArg{c.arg}, c.input, prim)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got[0].Mode != c.want {
+			t.Fatalf("%+v input=%v: mode %q want %q", c.arg, c.input, got[0].Mode, c.want)
+		}
+	}
+}
+
+// Success, Fault and NoSyscall appear in no per-syscall errors list, so a
+// swap of their values must still change the digest.
+func TestSyscallDigestCoversImplicitResultCodes(t *testing.T) {
+	want := generate(t, digestRepo)
+	swapped := editFile(t, "syscall_error.x", "kSyscallErrorCodeNone = 0,\n  kSyscallErrorCodeFault = 1,", "kSyscallErrorCodeNone = 1,\n  kSyscallErrorCodeFault = 0,")
+	assertOnlySyscallsChanged(t, generate(t, swapped), want, "swapping None and Fault")
+	moved := editFile(t, "syscall_error.x", "kSyscallErrorCodeInvalidSyscallInput = 7", "kSyscallErrorCodeInvalidSyscallInput = 8")
+	assertOnlySyscallsChanged(t, generate(t, moved), want, "renumbering InvalidSyscallInput")
+}
+
+func TestSyscallDigestRejectsMissingImplicitResultCode(t *testing.T) {
+	for _, name := range []string{"kSyscallErrorCodeNoSyscall", "kSyscallErrorCodeInvalidSyscallInput"} {
+		repo := editFile(t, "syscall_error.x", name, "kSyscallErrorCodeRenamed")
+		code, _, errs := runDigestsCmd(t, "--repo", repo)
+		if code != 2 || !strings.Contains(errs, name) {
+			t.Fatalf("%s: exit %d: %s", name, code, errs)
+		}
+	}
+}
+
+// Program numbers are uint32 on the wire and in the manifest, whatever the
+// width of int on the build.
+func TestDigestsProgramNumbersAreUint32(t *testing.T) {
+	var _ uint32 = ProcedureDigest{}.Program
+	var _ uint32 = Program{}.Number
+	out := generate(t, digestRepo)
+	high := strings.Index(out, `"program": 2326297254,`)
+	low := strings.Index(out, `"program": 2129111722,`)
+	if high < 0 || low < 0 || high < low {
+		t.Fatalf("0x8aa87aa6 must render as 2326297254 and sort after 0x7ee7aaaa:\n%s", out)
+	}
+	for _, n := range []string{"0x100000000", "-1"} {
+		m := newModel()
+		if err := Parse("program P { version V { void p(void) = 0; } = 1; } = "+n+";", m, "a.x"); err == nil {
+			t.Fatalf("program number %s was accepted", n)
+		}
+	}
+}

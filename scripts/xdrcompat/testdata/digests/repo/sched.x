@@ -10,4 +10,11 @@ program SchedGateway {
 }
 namespace hogd {
 typedef opaque Address[32];
+typedef unsigned int Weight;
+typedef unsigned int RuntimeMemoryLength;
+program HighBit {
+  version HighBitV1 {
+    void high_ping(void) = 0;
+  } = 1;
+} = 0x8aa87aa6;
 }
