@@ -152,6 +152,20 @@ func TestSyscallDigestIgnoresDescriptions(t *testing.T) {
 
 func syscallLine(re *regexp.Regexp, s string) string { return re.FindString(s) }
 
+func TestSyscallReturnsDefaultAndNull(t *testing.T) {
+	const line = "    returns: false\n"
+	omitted := editFile(t, "syscalls.yaml", line, "")
+	explicit := editFile(t, "syscalls.yaml", line, "    returns: true\n")
+	if generate(t, omitted) != generate(t, explicit) {
+		t.Fatal("omitted returns must hash as true")
+	}
+	null := editFile(t, "syscalls.yaml", line, "    returns: null\n")
+	code, _, errs := runDigestsCmd(t, "--repo", null)
+	if code != 2 || !strings.Contains(errs, "returns") {
+		t.Fatalf("explicit null returns: exit %d: %s", code, errs)
+	}
+}
+
 func TestSyscallDigestRejectsUnknownErrorCode(t *testing.T) {
 	repo := copyDigestRepo(t, func(name, s string) string {
 		if name == "syscalls.yaml" {
