@@ -107,6 +107,8 @@ program DbGateway
     DbGatewayResult dbgateway_get_items(AddressAndKeyBatch) = 1;
     DbGatewayConfigResult dbgateway_get_config(void) = 2;
     DbGatewayContractResult dbgateway_get_contract(SHA256Hash) = 3;
+    // Introduce the shape digests of the procedures the caller will use.
+    // Accepted, or the list of procedures whose digests differ.
     ShapeIntroResult dbgateway_intro_shapes(ProcedureShapeList) = 4;
   } = 1;
 }

@@ -312,6 +312,8 @@ program IndexerBlockExplorer
     // Hydrate via get_transaction_info.
     TransactionRefPageResult get_transactions_by_block(BlockTransactionQuery) = 6;
 
+    // Introduce the shape digests of the procedures the caller will use.
+    // Accepted, or the list of procedures whose digests differ.
     ShapeIntroResult indexer_block_explorer_intro_shapes(ProcedureShapeList) = 7;
   } = 1;
 }

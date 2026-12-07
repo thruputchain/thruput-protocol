@@ -166,3 +166,25 @@ func TestDigestShapeRejectsUnresolvable(t *testing.T) {
 		})
 	}
 }
+
+func TestShapeBoolDiscriminant(t *testing.T) {
+	m := model(t, map[string]string{"a.x": "union U switch (bool b) { case TRUE: int x; case FALSE: void; };"})
+	got, err := m.declShapeChecked("U")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "union(bool;0=>void,1=>int)"; got != want {
+		t.Fatalf("got %s want %s", got, want)
+	}
+}
+
+func TestShapeTypedefEnumDiscriminant(t *testing.T) {
+	m := model(t, map[string]string{"a.x": "enum K { A = 3, B = 7 }; typedef K KAlias; union U switch (KAlias k) { case A: int x; case B: void; };"})
+	got, err := m.declShapeChecked("U")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := "union(enum(3,7);3=>int,7=>void)"; got != want {
+		t.Fatalf("got %s want %s", got, want)
+	}
+}

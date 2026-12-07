@@ -175,3 +175,16 @@ and `positions`.
   so an overlapping replacement is not supported.
 - `/livez` is trivial. Do not add a liveness probe that restarts on a stall,
   because a restart hides the stall.
+
+## Shape intro and program digests
+
+`shape_intro.x` holds the shared shape-intro types (`ProcedureShapeList`,
+`ShapeIntroResult`) used by the `*_intro_shapes` procedure in SchedGateway,
+DbGateway, ViewGateway and IndexerBlockExplorer (procedures 6, 4, 3 and 7).
+
+`program-digests.json` records the shape digest of every procedure plus the
+`syscalls`, `contractSpec` and `transactionHash` digests. CI checks that it is
+current. After changing a `.x` file or `syscalls.yaml`, regenerate it from
+`scripts/xdrcompat` with
+`go run . digests --repo ../.. --out ../../program-digests.json`. See that
+directory's README for what each digest covers.

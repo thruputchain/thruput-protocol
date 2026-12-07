@@ -249,3 +249,86 @@ func TestDigestFixtureShapes(t *testing.T) {
 		t.Fatal("golden transactionHash is not sha256 of the Transaction shape")
 	}
 }
+
+// editFile returns a copy of the fixture with from replaced by to in file.
+func editFile(t *testing.T, file, from, to string) string {
+	t.Helper()
+	return copyDigestRepo(t, func(name, s string) string {
+		if name != file {
+			return s
+		}
+		if !strings.Contains(s, from) {
+			t.Fatalf("fixture %s lacks %q", file, from)
+		}
+		return strings.ReplaceAll(s, from, to)
+	})
+}
+
+func TestSyscallDigestCoversArgumentLayout(t *testing.T) {
+	want := generate(t, digestRepo)
+	got := generate(t, editFile(t, "sched.x", "typedef opaque Address[32];", "typedef opaque Address[16];"))
+	re := regexp.MustCompile(`"syscalls": "[0-9a-f]{64}"`)
+	if syscallLine(re, got) == syscallLine(re, want) {
+		t.Fatal("changing the layout of a syscall argument type left the syscalls digest unchanged")
+	}
+	if strings.Replace(got, syscallLine(re, got), syscallLine(re, want), 1) != want {
+		t.Fatal("an argument layout change altered more than the syscalls digest")
+	}
+}
+
+func TestSyscallDigestStableUnderArgumentTypeRename(t *testing.T) {
+	want := generate(t, digestRepo)
+	repo := copyDigestRepo(t, func(name, s string) string {
+		if name == "sched.x" || name == "syscalls.yaml" {
+			return strings.ReplaceAll(s, "Address", "Wallet")
+		}
+		return s
+	})
+	if got := generate(t, repo); got != want {
+		t.Fatalf("renaming a syscall argument type changed the digests:\n%s", got)
+	}
+}
+
+func TestSyscallDigestRejectsUnresolvedArgumentType(t *testing.T) {
+	repo := editFile(t, "syscalls.yaml", `typename: "Address"`, `typename: "NoSuchType"`)
+	code, _, errs := runDigestsCmd(t, "--repo", repo)
+	if code != 2 || !strings.Contains(errs, "NoSuchType") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+}
+
+func TestDigestsRejectDuplicateProcedure(t *testing.T) {
+	repo := copyDigestRepo(t, func(name, s string) string {
+		if name == "sched.x" {
+			return s + "namespace hogd {\nprogram Twin {\n  version TwinV1 {\n    void twin_ping(void) = 0;\n  } = 1;\n} = 0x7ee7aaaa;\n}\n"
+		}
+		return s
+	})
+	code, _, errs := runDigestsCmd(t, "--repo", repo)
+	if code != 2 || !strings.Contains(errs, "duplicate") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+}
+
+func TestSyscallDigestRejectsUnknownKeys(t *testing.T) {
+	for _, c := range [][2]string{
+		{"syscall_input_count: 7", "syscall_input_count: 7\nbogus_top: 1"},
+		{"number: 2\n", "number: 2\n    bogus_syscall: 1\n"},
+		{`typename: "Address"`, "typename: \"Address\"\n        bogus_arg: 1"},
+		{"code: kSyscallErrorCodeNone", "code: kSyscallErrorCodeNone\n        bogus_err: 1"},
+		{`rust_name: "Address"`, "rust_name: \"Address\"\n    bogus_mapping: 1"},
+	} {
+		code, _, errs := runDigestsCmd(t, "--repo", editFile(t, "syscalls.yaml", c[0], c[1]))
+		if code != 2 || !strings.Contains(errs, "bogus") {
+			t.Fatalf("%q: exit %d: %s", c[0], code, errs)
+		}
+	}
+}
+
+func TestSyscallDigestRejectsDuplicateTypeMapping(t *testing.T) {
+	repo := editFile(t, "syscalls.yaml", `rust_name: "Address"`, "rust_name: \"Address\"\n  - base_name: \"uint32_t\"\n    rust_name: \"u32\"")
+	code, _, errs := runDigestsCmd(t, "--repo", repo)
+	if code != 2 || !strings.Contains(errs, "uint32_t") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+}
