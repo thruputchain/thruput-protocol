@@ -394,6 +394,14 @@ bytes whose type depends on the contract or on a selector (calldata, return
 buffers, auth token payloads, retrocausal queue entries) have no single type
 and are not listed.
 
+For a packed opaque field such as `TxEmittedEvent.serialized_event`, the
+digest covers only the byte bound. The field holds `num_topics` consecutive
+`Topic` values followed by application data. For the `public_key` and
+`signature` spans of `VerifySignature` and for
+`ChangePublicKeyRegistration.key_bytes`, a scheme argument selects the byte
+layout. The digest covers the scheme's enum codes. A change to the selected
+arm's layout alone leaves the digest unchanged.
+
 ### Bitsets
 
 An integer typedef that holds a set of flags is only `unsigned int` on the
