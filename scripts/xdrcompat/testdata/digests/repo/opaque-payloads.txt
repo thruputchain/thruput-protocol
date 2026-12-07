@@ -5,3 +5,4 @@ field hogd.TxBatch.xdr hogd.Transaction many
 field hogd.ItemBatch.xdr hogd.SpecItem many
 field hogd.Fetched.blob hogd.SpecItem one
 span mint.token hogd.SpecItem one
+field hogd.Rv32ContractSpecExtension.spec hogd.SpecItem one

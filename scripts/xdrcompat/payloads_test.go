@@ -195,3 +195,35 @@ func copyEdit(t *testing.T, repo, file, from, to string) string {
 	}
 	return repo
 }
+
+// One generic container reached through two typedefs is two specializations.
+// Outer's bytes carry Inner, and Inner's carry Record: the chain is finite,
+// so Record's shape must appear in Outer's, not a recursive reference.
+func TestPayloadSpecializationsAreDistinctFrames(t *testing.T) {
+	src := func(record string) *Model {
+		m := model(t, map[string]string{"a.x": "namespace n { struct Record { " + record + " }; struct PB { opaque xdr<>; }; typedef PB Outer; typedef PB Inner; typedef PB Self; }"})
+		if _, err := loadPayloads(m, []byte("field n.Outer.xdr n.Inner many\nfield n.Inner.xdr n.Record many\nfield n.Self.xdr n.Self one\n")); err != nil {
+			t.Fatal(err)
+		}
+		return m
+	}
+	shape := func(m *Model, name string) string {
+		s, err := m.declRefShapeChecked(declRef{kindTypedef, name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	got := shape(src("int a;"), "n.Outer")
+	want := "struct(var<>(opaque)carrying(many,struct(var<>(opaque)carrying(many,struct(int)))))"
+	if got != want {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+	if shape(src("hyper a;"), "n.Outer") == got {
+		t.Fatal("changing the innermost carried type left the outer shape unchanged")
+	}
+	// A container that carries itself is still a recursive reference.
+	if self := shape(src("int a;"), "n.Self"); self != "struct(var<>(opaque)carrying(one,recursive#0))" {
+		t.Fatalf("self-carrying container: %s", self)
+	}
+}
