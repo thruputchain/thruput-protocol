@@ -214,3 +214,9 @@ A shape cannot show what opaque bytes hold or what an integer means. When you
 add an opaque field or syscall span that carries XDR of a declared type, a
 bitset typedef, or an integer field that holds a case of an enum, list it in
 `digest-annotations.txt`, or changing what it carries will change no digest.
+For packed opaque bytes such as `TxEmittedEvent.serialized_event`, the shape
+covers only the byte bound, even though the field holds `num_topics` `Topic`
+values followed by application data. A scheme argument selects the layout of
+the public key and signature spans of `VerifySignature` and of
+`ChangePublicKeyRegistration.key_bytes`. The shape includes the scheme's enum
+codes. Changes within the selected arm's layout are invisible to it.
