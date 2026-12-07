@@ -319,7 +319,7 @@ type syscallYAML struct {
 		DotZeroType  bool         `yaml:"dot_zero_type"`
 		Inputs       []syscallArg `yaml:"inputs"`
 		Outputs      []syscallArg `yaml:"outputs"`
-		Returns      *bool        `yaml:"returns"`
+		Returns      yaml.Node    `yaml:"returns"`
 		ReadOnly     bool         `yaml:"read_only"`
 		Errors       []struct {
 			Code        string `yaml:"code"`
@@ -603,7 +603,17 @@ func syscallsDigest(m *Model, src []byte, arguments map[argumentKey]argumentAnno
 		}
 		cs := canonicalSyscall{
 			Number: s.Number, Inputs: ins, Outputs: outs,
-			Returns: s.Returns == nil || *s.Returns, ReadOnly: s.ReadOnly, Errors: []int64{},
+			Returns: true, ReadOnly: s.ReadOnly, Errors: []int64{},
+		}
+		if !s.Returns.IsZero() {
+			var returns *bool
+			if err := s.Returns.Decode(&returns); err != nil {
+				return "", fmt.Errorf("syscalls.yaml: syscall %d returns: %w", s.Number, err)
+			}
+			if returns == nil {
+				return "", fmt.Errorf("syscalls.yaml: syscall %d returns must be a boolean", s.Number)
+			}
+			cs.Returns = *returns
 		}
 		for _, e := range s.Errors {
 			raw, ok := enum.Cases[e.Code]
