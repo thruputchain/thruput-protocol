@@ -643,3 +643,18 @@ func TestDigestsRejectEmptyPaths(t *testing.T) {
 		}
 	}
 }
+
+// yaml.Decoder reads one document per Decode, so a second document in
+// syscalls.yaml would be left out of the digest without an error.
+func TestSyscallDigestRejectsSecondDocument(t *testing.T) {
+	repo := copyDigestRepo(t, func(name, s string) string {
+		if name == "syscalls.yaml" {
+			return s + "\n---\nsyscall_input_count: 9\n"
+		}
+		return s
+	})
+	code, _, errs := runDigestsCmd(t, "--repo", repo)
+	if code != 2 || !strings.Contains(errs, "more than one document") {
+		t.Fatalf("exit %d: %s", code, errs)
+	}
+}

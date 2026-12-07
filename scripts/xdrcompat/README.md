@@ -176,8 +176,11 @@ Procedures are sorted by program, version, procedure. The input is the root
 `*.x` files less the deprecated variants the checker already excludes, so a
 program served only from an excluded file (Discovery v1) has no entry.
 
-A shape never contains a type, field, enum case or constant name. It is built
-from these forms, with children joined by `,`:
+A shape never contains a type, field, enum case or constant name. A digest
+therefore cannot tell a rename from an exchange of meaning: swapping the
+values of two cases of one enum, or the order of two fields of one type,
+changes nothing, as renaming them would. A shape is built from these forms,
+with children joined by `,`:
 
 | Form | Meaning |
 | --- | --- |
@@ -331,8 +334,9 @@ same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
   changes the digest, and renaming it does not. A span argument may have no
   `typename`; its `shape` is then empty, followed by `carrying(...)` when
   `opaque-payloads.txt` lists it. A type name that does not resolve, a
-  non-span argument with no `typename`, an unknown key in the file, a
-  duplicate syscall `number` and a duplicate `base_name` are exit 2. Excluded:
+  non-span argument with no `typename`, an unknown key in the file, a second
+  YAML document, a duplicate syscall `number` and a duplicate `base_name` are
+  exit 2. Excluded:
   `experimental`, `dot_zero_type`, `rust_name`, every `name` and
   `description`, and `since_minor`; editing them changes nothing. Syscalls are
   sorted by number.
