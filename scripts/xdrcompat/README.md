@@ -160,7 +160,9 @@ go run . digests --repo ../.. --check ../../program-digests.json
 `--check` exits 0 when the file matches, 1 when it is stale, 2 on any error.
 CI runs it. With neither flag the file is written to stdout. The command
 takes no positional arguments; one is exit 2, because the flag parser stops
-at it and would otherwise leave a later `--check` unread.
+at it and would otherwise leave a later `--check` unread. A flag given an
+empty path (`--check ""`, `--out=`) is exit 2, not taken as absent, so it
+cannot pass by checking nothing.
 
 The file is `{format, procedures[], syscalls, contractSpec, transactionHash}`.
 `format` is `thruput-program-digests-v1`; changing how any digest is computed
@@ -185,6 +187,7 @@ from these forms, with children joined by `,`:
 | `union(D;1=>a,2=>b,3=>b,default=>c)` | discriminant shape `D`, then one `label=>payload` pair per case label, sorted by label value as a signed integer, then `default` if present |
 | `optional(x)`, `fixed[N](x)`, `var<N>(x)` | `*`, `[N]`, `<N>`; `N` is the evaluated decimal. `<>` means the XDR maximum, 4294967295, so `<>` and any spelling of `<0xffffffff>` both give an empty `N`. A bound outside 0..4294967295 is exit 2 |
 | `x` `carrying(one,y)`, `x` `carrying(many,y)` | written directly after the shape `x` of an opaque field or span that `opaque-payloads.txt` lists, with `y` the shape of the type its bytes encode, once or back to back (see Opaque payloads) |
+| `x` `flags(enum(...))` | written directly after the shape `x` of an integer typedef that `opaque-payloads.txt` lists as a bitset, with the values of its flag enum (see Bitsets) |
 | `recursive#k` | a reference back to an enclosing `struct(` or `union(` node, with `k` the number of `struct(` and `union(` nodes between them |
 
 A type name is resolved where it is written: in the namespace of the
@@ -212,16 +215,24 @@ member of a named enum is an integer constant too, as XDR makes it, so
 and an enum value may name a member. A member is looked up with the constants
 in each namespace: a constant and a member of one name in one namespace, or two
 members elsewhere, are exit 2. Members of anonymous enums are not looked up,
-so a name that only such a member declares is exit 2. A union label follows
-constants only (see below). A cycle of constants or members is exit 2.
+so a name that only such a member declares is exit 2. A union label has its
+own rule (see below). A cycle of constants or members is exit 2.
 Anonymous inline structs,
 unions and enums are rendered in place. If a base type does not resolve to
 exactly one declaration, an enum value or array bound does not evaluate to an
 integer, or a union label is not valid, generation fails with exit 2 instead
 of embedding the name. A union label is looked up first among the cases of the
 discriminant enum, so a constant of the same name elsewhere cannot capture
-it; otherwise it must be a constant naming such a case, a constant, or a
-numeric literal, never a member of another enum. `TRUE` and `FALSE` are the labels of a `bool` discriminant.
+it. Otherwise it is followed through constant aliases, each hop resolved
+where the constant holding it is declared: first among the constants and
+named-enum members visible there (that namespace out to the root), then
+among the cases of the discriminant enum, and only then in another
+namespace. So `namespace api { enum E { OK = 0 }; const SUCCESS = OK; }`
+makes `case SUCCESS` the case `OK`, even when another namespace declares
+`const OK = 7`. The chain must end at a case of the discriminant enum, at
+`TRUE` or `FALSE` for a `bool` discriminant, or at a numeric literal. Ending
+at a member of another enum, or at any enum member under an integer
+discriminant, is exit 2, as are two candidates at one hop. `TRUE` and `FALSE` are the labels of a `bool` discriminant.
 The discriminant may reach the enum or `bool` through any number of typedefs, and the enum
 may be the anonymous body of a typedef (`typedef enum { A = 0 } Kind;`). Two labels with one value are exit 2. Because each label is its own
 pair, `case A: case B: void;` and separate `case A: void; case B: void;` arms
@@ -249,15 +260,24 @@ same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
 - `contractSpec` is SHA-256 of `spec + "\x00" + wrapper`. `spec` is the
   shapes of every type declared in `contract_spec.x`, sorted as text and
   joined by `\n`; each declaration is hashed as itself, even when another
-  file declares a type of the same qualified name. `wrapper` is the shapes of
-  the `contract.x` types a reader decodes to reach the spec in an RV32
-  artifact, joined by `\n` in this order: the enum
-  `hogd.Rv32ArtifactExtensionKind`, the typedef
-  `hogd.Rv32ArtifactExtensions` (the extension list), and the struct
-  `hogd.Rv32ContractSpecExtension`, whose `spec` field
-  `opaque-payloads.txt` lists as carrying the spec. So a change to the
-  extension framing or to the spec extension alone changes the digest. The
-  artifact header before the extension list is not XDR and is not covered.
+  file declares a type of the same qualified name. `wrapper` is what a
+  reader goes through in `contract.x` to reach the spec in an RV32 artifact,
+  joined by `\n` in this order:
+  - `kind=N`, with `N` the value of `kRv32ExtensionContractSpec` in the enum
+    `hogd.Rv32ArtifactExtensionKind`. Only that value is hashed, so adding a
+    sibling kind changes nothing, and moving the spec's kind does.
+  - The shape of the typedef `hogd.Rv32ArtifactExtensions` (the extension
+    list).
+  - The shape of the struct `hogd.Rv32ContractSpecExtension`, whose `spec`
+    field `opaque-payloads.txt` lists as carrying the spec.
+  - `schemaVersion=N`, with `N` the value of the constant
+    `hogd.kRv32ContractSpecSchemaVersion`, the one `schema_version` a reader
+    accepts. A new schema with the same layout still changes what a reader
+    admits, so bumping the constant alone changes the digest.
+
+  So a change to the extension framing, to the spec extension, to the spec's
+  kind value or to the schema version alone changes the digest. The artifact
+  header before the extension list is not XDR and is not covered.
 - `syscalls` is SHA-256 of the compact JSON encoding of
   `{apiVersion, inputCount, implicitErrors, typeMappings[], syscalls[]}`
   built from `syscalls.yaml`, with keys in that order. Covered:
@@ -285,8 +305,8 @@ same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
   exists (`int32_t` is `int`, `uint32_t` is `unsigned int`, `int64_t` is
   `hyper`, `uint64_t` is `unsigned hyper`) and the name as written for the
   rest (`uint8_t`, `int128_t`, `bool`, ...), so `uint32_t` and a typedef of
-  `unsigned int` hash alike and only `mode` tells a by-value input from a
-  by-reference one; otherwise the digest shape of the declaration the type name
+  `unsigned int` that is not a listed bitset hash alike and only `mode`
+  tells a by-value input from a by-reference one; otherwise the digest shape of the declaration the type name
   resolves to from namespace `hogd`, where hogd's generated syscall code
   writes it, then the root (a leading `generated::` is dropped), so a root
   type of the same name cannot capture it, changing an argument type's layout
@@ -299,10 +319,10 @@ same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
   `description`, and `since_minor`; editing them changes nothing. Syscalls are
   sorted by number.
 - `transactionHash`, `syscalls` and `contractSpec` find their types by the
-  names `hogd.Transaction`, `hogd.SyscallErrorCode` and the three wrapper
-  types above, and the implicit result codes by their case names, so
-  renaming any of them, or declaring a wrapper type as another kind, fails
-  generation (exit 2) rather than being free.
+  names `hogd.Transaction`, `hogd.SyscallErrorCode`, the enum, typedef,
+  struct, case and constant named above, and the implicit result codes by
+  their case names, so renaming any of them, or declaring a wrapper type as
+  another kind, fails generation (exit 2) rather than being free.
 
 ### Opaque payloads
 
@@ -346,3 +366,29 @@ Anyone adding an opaque field or span that carries XDR must list it. Opaque
 bytes whose type depends on the contract or on a selector (calldata, return
 buffers, auth token payloads, retrocausal queue entries) have no single type
 and are not listed.
+
+### Bitsets
+
+An integer typedef that holds a set of flags is only `unsigned int` on the
+wire, so its shape cannot show which bit means which flag. Moving
+`StorageDeltaFlags.ExclusiveLock` from bit 1 to bit 2 changes what both sides
+mean by the same bytes. `opaque-payloads.txt` declares each such typedef and
+the enum whose values are its bits:
+
+```text
+bitset <Typedef> <FlagEnum>
+```
+
+`<Typedef>` must name exactly one typedef of a built-in integer (`int`,
+`unsigned int`, `hyper`, `unsigned hyper`) and `<FlagEnum>` exactly one enum.
+A listed typedef's shape is its own shape followed by `flags(enum(...))`, the
+flag values as an enum shape, so moving, adding or removing a flag changes
+every digest that reaches the typedef (procedures and `syscalls` alike), and
+renaming one changes nothing. An unknown or wrong-kind name, a typedef of a
+non-integer, a duplicate entry and a malformed line are exit 2.
+
+The mapping is declared, never inferred from names. A bitset typedef that is
+not listed is not covered; anyone adding one must list it. Listed today:
+`hogd.InvokeFlagSet` (`hogd.InvokeFlag`) and `hogd.StorageDeltaFlagSet`
+(`hogd.StorageDeltaFlags`). `hogd.BitMap` is a set of key IDs with no flag
+enum and is not listed.

@@ -227,3 +227,45 @@ func TestPayloadSpecializationsAreDistinctFrames(t *testing.T) {
 		t.Fatalf("self-carrying container: %s", self)
 	}
 }
+
+// A bitset typedef is an unsigned int on the wire, but its bits are the values
+// of a flag enum, so moving a flag changes what both sides mean by the same
+// bytes. The declared flag values are part of every digest that reaches it.
+func TestBitsetFlagValuesAreHashed(t *testing.T) {
+	want := generate(t, digestRepo)
+	got := generate(t, editFile(t, "sched.x", "kCallModeSafe = 2", "kCallModeSafe = 4"))
+	if procDigest(t, got, "sched_call") == procDigest(t, want, "sched_call") {
+		t.Error("moving a flag left the digest of a procedure that carries the bitset unchanged")
+	}
+	sys := func(d Digests) string { return d.Syscalls }
+	if manifestField(t, got, sys) == manifestField(t, want, sys) {
+		t.Error("moving a flag left the syscalls digest unchanged")
+	}
+	if procDigest(t, got, "sched_ping") != procDigest(t, want, "sched_ping") {
+		t.Error("moving a flag changed a procedure that does not reach the bitset")
+	}
+	// Flag names are not hashed.
+	if renamed := generate(t, editFile(t, "sched.x", "kCallModeFast", "kCallModeQuick")); renamed != want {
+		t.Error("renaming a flag changed the digests")
+	}
+}
+
+func TestBitsetListRejectsInvalidEntries(t *testing.T) {
+	const entry = "bitset hogd.CallModeSet hogd.CallMode"
+	for _, c := range []struct{ name, to, want string }{
+		{"unknown bitset", "bitset hogd.Nope hogd.CallMode", "hogd.Nope"},
+		{"unknown flag enum", "bitset hogd.CallModeSet hogd.Nope", "hogd.Nope"},
+		{"bitset is not a typedef", "bitset hogd.PingReply hogd.CallMode", "hogd.PingReply"},
+		{"bitset is not an integer", "bitset hogd.TxBatch hogd.CallMode", "hogd.TxBatch"},
+		{"flag enum is not an enum", "bitset hogd.CallModeSet hogd.PingReply", "hogd.PingReply"},
+		{"duplicate entry", entry + "\n" + entry, "duplicate"},
+		{"missing flag enum", "bitset hogd.CallModeSet", "bitset"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			code, _, errs := runDigestsCmd(t, "--repo", editFile(t, payloadsFile, entry, c.to))
+			if code != 2 || !strings.Contains(errs, c.want) {
+				t.Fatalf("exit %d: %s", code, errs)
+			}
+		})
+	}
+}

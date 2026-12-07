@@ -54,3 +54,11 @@ syscalls:
       - name: token
         span_argument: true
     errors:
+  - name: set_modes
+    number: 6
+    since_minor: 0
+    description: "Sets call modes."
+    inputs:
+      - name: modes
+        typename: "CallModeSet"
+    errors:

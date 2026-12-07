@@ -538,3 +538,67 @@ func TestDigestsRejectPositionalArguments(t *testing.T) {
 		}
 	}
 }
+
+// The CLI admits an embedded spec only at the schema version it reads, so the
+// supported version is part of the contract-spec digest even when no layout
+// moves.
+func TestContractSpecDigestCoversSchemaVersion(t *testing.T) {
+	want := generate(t, digestRepo)
+	pick := func(d Digests) string { return d.ContractSpec }
+	got := generate(t, editFile(t, "contract.x", "kRv32ContractSpecSchemaVersion = 2;", "kRv32ContractSpecSchemaVersion = 3;"))
+	if manifestField(t, got, pick) == manifestField(t, want, pick) {
+		t.Error("a schema version change alone left the contractSpec digest unchanged")
+	}
+	for _, other := range []func(Digests) string{
+		func(d Digests) string { return d.Syscalls },
+		func(d Digests) string { return d.TransactionHash },
+	} {
+		if manifestField(t, got, other) != manifestField(t, want, other) {
+			t.Error("a schema version change moved a digest other than contractSpec")
+		}
+	}
+	// The value counts, not its spelling.
+	if got := generate(t, editFile(t, "contract.x", "kRv32ContractSpecSchemaVersion = 2;", "kRv32ContractSpecSchemaVersion = 0x2;")); got != want {
+		t.Error("respelling the schema version changed the digests")
+	}
+	code, _, errs := runDigestsCmd(t, "--repo", editFile(t, "contract.x", "const kRv32ContractSpecSchemaVersion = 2;\n", ""))
+	if code != 2 || !strings.Contains(errs, "kRv32ContractSpecSchemaVersion") {
+		t.Fatalf("missing schema version: exit %d: %s", code, errs)
+	}
+}
+
+// Only the spec extension's kind value matters to a reader of the spec: a
+// new sibling kind changes nothing it decodes, while moving the spec kind
+// does.
+func TestContractSpecDigestHashesOnlyTheSpecKind(t *testing.T) {
+	want := generate(t, digestRepo)
+	pick := func(d Digests) string { return d.ContractSpec }
+	sibling := generate(t, editFile(t, "contract.x", "kRv32ExtensionContractSpec = 1 }", "kRv32ExtensionContractSpec = 1, kRv32ExtensionOther = 2 }"))
+	if manifestField(t, sibling, pick) != manifestField(t, want, pick) {
+		t.Error("adding a sibling extension kind changed the contractSpec digest")
+	}
+	moved := generate(t, editFile(t, "contract.x", "kRv32ExtensionContractSpec = 1", "kRv32ExtensionContractSpec = 3"))
+	if manifestField(t, moved, pick) == manifestField(t, want, pick) {
+		t.Error("changing the spec kind's value left the contractSpec digest unchanged")
+	}
+	code, _, errs := runDigestsCmd(t, "--repo", editFile(t, "contract.x", "kRv32ExtensionContractSpec = 1", "kRv32ExtensionSpec = 1"))
+	if code != 2 || !strings.Contains(errs, "kRv32ExtensionContractSpec") {
+		t.Fatalf("missing spec kind: exit %d: %s", code, errs)
+	}
+}
+
+// An empty path is not an absent flag: `--check ""` must not pass by
+// checking nothing, and `--out ""` must not print instead of writing.
+func TestDigestsRejectEmptyPaths(t *testing.T) {
+	for _, args := range [][]string{
+		{"--repo", digestRepo, "--check", ""},
+		{"--repo", digestRepo, "--check="},
+		{"--repo", digestRepo, "--out", ""},
+		{"--repo", digestRepo, "--out="},
+	} {
+		code, out, errs := runDigestsCmd(t, args...)
+		if code != 2 || out != "" {
+			t.Fatalf("%q: exit %d, stdout %d bytes: %s", args, code, len(out), errs)
+		}
+	}
+}

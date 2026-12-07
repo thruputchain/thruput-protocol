@@ -31,7 +31,7 @@
       "procedure": 2,
       "programName": "SchedGateway",
       "name": "sched_call",
-      "digest": "edaa628f717fb486067a8c718a3b022ba5b7560f719f953b627a327342929145"
+      "digest": "194f11aab284d64430193de3f9660a32524c9a2a1377e602b08f4c5e3a2fa74f"
     },
     {
       "program": 2129111722,
@@ -58,7 +58,7 @@
       "digest": "c97ca51c50c55de5d72dbb77659424eed14b00e6c2206e20ec01e0297a3cfb92"
     }
   ],
-  "syscalls": "7b081da022fd1a281e321ad36d63570f236f013f48893171ccd1e89fab72531f",
-  "contractSpec": "d0c6b3d99ab3c2db5a0547c2b461d140bd089c8bb10c177d1ec03ffc95ecd0bc",
+  "syscalls": "04cffe0b6e4de1dc45429251cc273da8b9d88c66b5cfb630e423f860253b46d6",
+  "contractSpec": "617faf94e0c0a708c0cabf25615a70ad5fdc1d29cd521f84ea840487ad594bf4",
   "transactionHash": "98690f5e7cb1d380b9847b6a666f0bb55722eb7c036c22706a05ddeb2a18e4e1"
 }

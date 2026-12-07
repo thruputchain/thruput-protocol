@@ -1,6 +1,8 @@
 namespace hogd {
 struct PingReply { unsigned int seq; };
-struct CallArgs { Transaction tx; };
+enum CallMode { kCallModeNone = 0, kCallModeFast = 1, kCallModeSafe = 2 };
+typedef unsigned int CallModeSet;
+struct CallArgs { Transaction tx; CallModeSet modes; };
 struct Batch {
   unsigned int counts<>;
   opaque xdr<>;

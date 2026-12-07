@@ -12,6 +12,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -190,30 +191,78 @@ func contractSpecDigest(m *Model) (string, error) {
 		shapes[i] = s
 	}
 	sort.Strings(shapes)
-	wrapper := make([]string, len(artifactSpecWrapper))
-	for i, w := range artifactSpecWrapper {
-		c := m.declsNamed(w.key)
-		if len(c) != 1 || c[0].kind != w.kind {
-			return "", fmt.Errorf("%s must be one %s declaration; the contract-spec digest covers it", w.key, w.kind)
-		}
-		s, err := m.declRefShapeChecked(c[0])
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", w.key, err)
-		}
-		wrapper[i] = s
+	wrapper, err := artifactSpecWrapper(m)
+	if err != nil {
+		return "", err
 	}
 	return sha256Hex(strings.Join(shapes, "\n"), strings.Join(wrapper, "\n")), nil
 }
 
-// artifactSpecWrapper lists, in hashing order, the contract.x types a reader
-// decodes to reach the spec in an RV32 artifact: the extension kinds, the
-// extension list that ends the artifact, and the spec extension's body,
-// whose `spec` field the payload list says carries the spec. They are found
-// by name, so renaming one fails generation instead of dropping it.
-var artifactSpecWrapper = []declRef{
-	{kindEnum, "hogd.Rv32ArtifactExtensionKind"},
-	{kindTypedef, "hogd.Rv32ArtifactExtensions"},
-	{kindStruct, "hogd.Rv32ContractSpecExtension"},
+// The contract.x names a reader of an RV32 artifact goes through to reach the
+// spec. They are found by name, so renaming one fails generation instead of
+// dropping it from the digest.
+const (
+	// The extension kinds; only the spec's kind value is hashed, so a new
+	// sibling kind changes nothing a spec reader decodes.
+	extensionKindEnum = "hogd.Rv32ArtifactExtensionKind"
+	specExtensionKind = "kRv32ExtensionContractSpec"
+	// The extension list that ends the artifact, and the spec extension's
+	// body, whose `spec` field the payload list says carries the spec.
+	extensionListType = "hogd.Rv32ArtifactExtensions"
+	specExtensionType = "hogd.Rv32ContractSpecExtension"
+	// The one schema_version a reader accepts: a new schema with the same
+	// layout still changes what the reader admits.
+	specSchemaVersion = "hogd.kRv32ContractSpecSchemaVersion"
+)
+
+// artifactSpecWrapper renders, in hashing order, the spec extension's kind
+// value, the shapes of the extension list and of the spec extension, and the
+// accepted spec schema version.
+func artifactSpecWrapper(m *Model) ([]string, error) {
+	one := func(key string, kind declKind) (declRef, error) {
+		c := m.declsNamed(key)
+		if len(c) != 1 || c[0].kind != kind {
+			return declRef{}, fmt.Errorf("%s must be one %s declaration; the contract-spec digest covers it", key, kind)
+		}
+		return c[0], nil
+	}
+	kinds, err := one(extensionKindEnum, kindEnum)
+	if err != nil {
+		return nil, err
+	}
+	enum := m.Enums[kinds.key]
+	raw, ok := enum.Cases[specExtensionKind]
+	if !ok {
+		return nil, fmt.Errorf("%s has no case %s, which the contract-spec digest needs", extensionKindEnum, specExtensionKind)
+	}
+	kind, err := m.digestIntChecked(enum.Namespace, raw)
+	if err != nil {
+		return nil, fmt.Errorf("%s.%s: %w", extensionKindEnum, specExtensionKind, err)
+	}
+	out := []string{"kind=" + strconv.FormatInt(kind, 10)}
+	for _, w := range []struct {
+		key  string
+		kind declKind
+	}{{extensionListType, kindTypedef}, {specExtensionType, kindStruct}} {
+		r, err := one(w.key, w.kind)
+		if err != nil {
+			return nil, err
+		}
+		s, err := m.declRefShapeChecked(r)
+		if err != nil {
+			return nil, fmt.Errorf("%s: %w", w.key, err)
+		}
+		out = append(out, s)
+	}
+	c := m.Constants[specSchemaVersion]
+	if c == nil {
+		return nil, fmt.Errorf("constant %s is not declared; the contract-spec digest covers it", specSchemaVersion)
+	}
+	v, err := m.digestIntChecked(c.Namespace, c.Value)
+	if err != nil {
+		return nil, fmt.Errorf("%s: %w", specSchemaVersion, err)
+	}
+	return append(out, "schemaVersion="+strconv.FormatInt(v, 10)), nil
 }
 
 // The syscall digest hashes a canonical JSON encoding of the ABI-visible parts
@@ -585,7 +634,17 @@ func runDigests(args []string, stdout, stderr io.Writer) int {
 		fs.Usage()
 		return 2
 	}
-	if *out != "" && *check != "" {
+	// A flag given an empty path is still given: treating it as absent would
+	// make `--check ""` a check of nothing that passes.
+	set := map[string]bool{}
+	fs.Visit(func(f *flag.Flag) { set[f.Name] = true })
+	for _, name := range []string{"out", "check"} {
+		if set[name] && fs.Lookup(name).Value.String() == "" {
+			fmt.Fprintf(stderr, "error: --%s needs a file path\n", name)
+			return 2
+		}
+	}
+	if set["out"] && set["check"] {
 		fmt.Fprintln(stderr, "error: --check and --out are mutually exclusive")
 		return 2
 	}
@@ -595,7 +654,7 @@ func runDigests(args []string, stdout, stderr io.Writer) int {
 		return 2
 	}
 	switch {
-	case *check != "":
+	case set["check"]:
 		want, err := os.ReadFile(*check)
 		if err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
@@ -605,7 +664,7 @@ func runDigests(args []string, stdout, stderr io.Writer) int {
 			fmt.Fprintf(stderr, "%s is out of date: regenerate it with `go run . digests --repo %s --out %s` in scripts/xdrcompat\n", *check, *repo, *check)
 			return 1
 		}
-	case *out != "":
+	case set["out"]:
 		if err := os.WriteFile(*out, got, 0o644); err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 2
