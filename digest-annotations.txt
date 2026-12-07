@@ -42,6 +42,12 @@ field hogd.ParallelSignedTransactionBatch.xdr hogd.SignedTransaction many
 field hogd.ParallelSignedTransactionHashBatch.xdr hogd.SignedTransactionHash many
 field hogd.ParallelNondeterministicProposalDataBatch.xdr hogd.NondeterministicProposalData many
 
+# Each repaired slot message carries one envelope. Proposals and SAFE votes
+# carry the encoded consensus value for the slot.
+field hogd.RepairedSlot.slot_messages bristlecone.BristleconeEnvelope one
+field bristlecone.BristleconeProposal.value hogd.ConsensusValue one
+field bristlecone.BristleconeSafeStatement.value hogd.ConsensusValue one
+
 # Complete Contract XDR, decoded by thruput-tools' contract artifact reader.
 field hogd.DbGatewayContractResult.contract_xdr hogd.Contract one
 
