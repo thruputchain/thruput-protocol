@@ -2,9 +2,11 @@
 #   field <Owner>.<field> <InnerType> one|many
 #   span <Syscall>.<argument> <InnerType> one|many
 #   bitset <Typedef> <FlagEnum>
+#   codes <Owner>.<field> <Enum> [<Enum> ...]
 field hogd.TxBatch.xdr hogd.Transaction many
 field hogd.ItemBatch.xdr hogd.SpecItem many
 field hogd.Fetched.blob hogd.SpecItem one
 span mint.token hogd.SpecItem one
 field hogd.Rv32ContractSpecExtension.spec hogd.SpecItem one
 bitset hogd.CallModeSet hogd.CallMode
+codes hogd.Outcome.error_code hogd.FailCode hogd.ExecCode
