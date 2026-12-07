@@ -799,6 +799,18 @@ const (
 	kindTypedef
 )
 
+func (k declKind) String() string {
+	switch k {
+	case kindStruct:
+		return "struct"
+	case kindEnum:
+		return "enum"
+	case kindUnion:
+		return "union"
+	}
+	return "typedef"
+}
+
 // declRef identifies one named declaration.
 type declRef struct {
 	kind declKind
@@ -814,10 +826,15 @@ type scope struct {
 // frame is one node on the digest declaration stack. id is a declRef for a
 // named declaration and the *Struct or *Union pointer for an inline body, so
 // both are recognized when a recursive reference returns to them. structural
-// frames emit a struct( or union( node; typedef frames emit none.
+// frames emit a struct( or union( node; typedef frames emit none. via is the
+// payload specialization a struct or union is rendered with when it is
+// reached through a typedef the payload list names (payloadSpecialization),
+// so one generic container reached through two such typedefs is two frames:
+// it is a recursive reference only when it returns with the same payloads.
 type frame struct {
 	id         any
 	structural bool
+	via        string
 }
 
 // declsNamed lists every declaration whose qualified name is key.
@@ -936,62 +953,106 @@ func isLiteral(v string) bool {
 	return v != "" && (v[0] == '-' || (v[0] >= '0' && v[0] <= '9'))
 }
 
-// digestConst finds the constant a name written in namespace ns denotes, as
-// resolveType does for a type: the writer's namespace, then each enclosing
-// namespace out to the root; failing those, the one constant of that name in
-// another namespace. found is false when no constant has the name, which
-// leaves it to the caller (it may be an enum case). Two candidates elsewhere
-// are a problem, reported with ok false.
-func (m *Model) digestConst(ns, name string) (c *Constant, found, ok bool) {
-	for n, more := ns, true; more; n, more = enclosing(n) {
-		if c := m.Constants[qualify(n, name)]; c != nil {
-			return c, true, true
+// namedValue is a constant, or an enum member, that a name denotes: id
+// identifies it, and value is what it is defined as, written in namespace ns.
+type namedValue struct {
+	id, value, ns string
+}
+
+// namedValuesIn lists the constant and, with members, the members of named
+// enums declared in namespace ns under name.
+func (m *Model) namedValuesIn(ns, name string, members bool) []namedValue {
+	var out []namedValue
+	if c := m.Constants[qualify(ns, name)]; c != nil {
+		out = append(out, namedValue{"const " + qualify(ns, name), c.Value, c.Namespace})
+	}
+	if members {
+		for _, k := range sortedKeys(m.Enums) {
+			e := m.Enums[k]
+			if v, ok := e.Cases[name]; ok && e.Namespace == ns {
+				out = append(out, namedValue{"member " + k + "." + name, v, e.Namespace})
+			}
 		}
 	}
-	var cs []*Constant
+	return out
+}
+
+// digestName finds the integer constant a name written in namespace ns
+// denotes, as resolveType does for a type: the writer's namespace, then each
+// enclosing namespace out to the root; failing those, the one of that name in
+// another namespace. With members, a member of a named enum is such a
+// constant too, as in XDR, where `enum Size { LIMIT = 16 };` makes LIMIT
+// usable as an array bound. found is false when nothing has the name. Two
+// candidates in one namespace, or two elsewhere, are a problem, reported with
+// ok false.
+func (m *Model) digestName(ns, name string, members bool) (v namedValue, found, ok bool) {
+	pick := func(c []namedValue) (namedValue, bool, bool) {
+		if len(c) == 1 {
+			return c[0], true, true
+		}
+		m.problem("constant %q is ambiguous where it is referenced (namespace %q)", name, ns)
+		return namedValue{}, true, false
+	}
+	for n, more := ns, true; more; n, more = enclosing(n) {
+		if c := m.namedValuesIn(n, name, members); len(c) > 0 {
+			return pick(c)
+		}
+	}
+	var c []namedValue
 	for _, k := range sortedKeys(m.Constants) {
 		if strings.HasSuffix(k, "."+name) {
-			cs = append(cs, m.Constants[k])
+			x := m.Constants[k]
+			c = append(c, namedValue{"const " + k, x.Value, x.Namespace})
 		}
 	}
-	switch len(cs) {
-	case 0:
-		return nil, false, true
-	case 1:
-		return cs[0], true, true
+	if members {
+		for _, k := range sortedKeys(m.Enums) {
+			// Members of enums in the writer's namespaces were found above.
+			if v, ok := m.Enums[k].Cases[name]; ok {
+				c = append(c, namedValue{"member " + k + "." + name, v, m.Enums[k].Namespace})
+			}
+		}
 	}
-	m.problem("constant %q is ambiguous where it is referenced (namespace %q)", name, ns)
-	return nil, true, false
+	if len(c) == 0 {
+		return namedValue{}, false, true
+	}
+	return pick(c)
 }
 
 // digestTerminal follows a value written in namespace ns through constant
-// aliases to the literal or non-constant name it ends at. Each hop is
-// resolved in the namespace of the constant that wrote it. ok is false on an
-// ambiguous name or a cycle, both recorded as problems.
-func (m *Model) digestTerminal(ns, v string) (string, bool) {
-	seen := map[*Constant]bool{}
+// aliases, and with members through enum members, to the literal or other
+// name it ends at. Each hop is resolved in the namespace of the constant or
+// enum that wrote it. ok is false on an ambiguous name or a cycle, both
+// recorded as problems.
+func (m *Model) digestTerminal(ns, v string, members bool) (string, bool) {
+	seen := map[string]bool{}
 	for !isLiteral(v) {
-		c, found, ok := m.digestConst(ns, v)
+		c, found, ok := m.digestName(ns, v, members)
 		if !ok {
 			return v, false
 		}
 		if !found {
 			return v, true
 		}
-		if seen[c] {
-			m.problem("constant %q is defined in terms of itself", qualify(c.Namespace, c.Name))
+		if seen[c.id] {
+			m.problem("%s is defined in terms of itself", c.id)
 			return v, false
 		}
-		seen[c] = true
-		v, ns = c.Value, c.Namespace
+		seen[c.id] = true
+		v, ns = c.value, c.ns
 	}
 	return v, true
 }
 
-// digestInt evaluates a constant name or integer literal written in namespace
-// ns, following aliases where they are declared.
+// digestInt evaluates an integer literal, constant name or enum member
+// written in namespace ns, following aliases where they are declared.
 func (m *Model) digestInt(ns, v string) (int64, bool) {
-	term, ok := m.digestTerminal(ns, v)
+	return m.digestIntOf(ns, v, true)
+}
+
+// digestIntOf is digestInt, resolving enum members only with members.
+func (m *Model) digestIntOf(ns, v string, members bool) (int64, bool) {
+	term, ok := m.digestTerminal(ns, v, members)
 	if !ok {
 		return 0, false
 	}
@@ -1107,7 +1168,7 @@ func (m *Model) digestDecl(r declRef, stack []frame) string {
 // carry. The struct's or union's own entries apply as well; loadPayloads
 // rejects a field listed both ways.
 func (m *Model) digestDeclCarrying(r declRef, stack []frame, via map[string]payload) string {
-	f := frame{r, r.kind != kindTypedef}
+	f := frame{r, r.kind != kindTypedef, payloadSpecialization(via)}
 	if s, done := m.digestBackReference(f, stack); done {
 		return s
 	}
@@ -1151,7 +1212,7 @@ func (m *Model) digestDeclCarrying(r declRef, stack []frame, via map[string]payl
 func (m *Model) digestInline(d any, sc scope, stack []frame) string {
 	switch d := d.(type) {
 	case *Struct, *Union:
-		f := frame{d, true}
+		f := frame{d, true, ""}
 		if s, done := m.digestBackReference(f, stack); done {
 			return s
 		}
@@ -1211,7 +1272,7 @@ func (m *Model) shapeEnum(d *Enum) string {
 // alone has no such node and is a digest problem.
 func (m *Model) digestBackReference(f frame, stack []frame) (string, bool) {
 	for i := len(stack) - 1; i >= 0; i-- {
-		if stack[i].id != f.id {
+		if stack[i].id != f.id || stack[i].via != f.via {
 			continue
 		}
 		depth := 0
@@ -1309,10 +1370,11 @@ func (m *Model) digestUnion(u *Union, sc scope, stack []frame, carry map[string]
 // digestLabel evaluates a union case label. The label is looked up in the
 // discriminant enum before anything else, so a constant of the same name
 // elsewhere cannot capture it; then it may be a constant naming a case, or a
-// constant or literal integer.
+// constant or literal integer. Following constants here never resolves an
+// enum member, so a constant that names a case stays that case's name.
 func (m *Model) digestLabel(raw string, sc scope, enum *Enum, isBool bool) (int64, bool) {
 	if isBool {
-		if term, ok := m.digestTerminal(sc.ns, raw); ok {
+		if term, ok := m.digestTerminal(sc.ns, raw, false); ok {
 			switch term {
 			case "TRUE":
 				return 1, true
@@ -1324,7 +1386,7 @@ func (m *Model) digestLabel(raw string, sc scope, enum *Enum, isBool bool) (int6
 	if enum != nil {
 		v, present := enum.Cases[raw]
 		if !present {
-			if term, ok := m.digestTerminal(sc.ns, raw); ok {
+			if term, ok := m.digestTerminal(sc.ns, raw, false); ok {
 				v, present = enum.Cases[term]
 			}
 		}
@@ -1336,7 +1398,9 @@ func (m *Model) digestLabel(raw string, sc scope, enum *Enum, isBool bool) (int6
 			return n, ok
 		}
 	}
-	n, ok := m.digestInt(sc.ns, raw)
+	// Constants only: a member of another enum is not a valid label for an
+	// enum discriminant, and an int discriminant keeps the rule it had.
+	n, ok := m.digestIntOf(sc.ns, raw, false)
 	if !ok {
 		if enum != nil {
 			m.problem("union label %q is not a case of its discriminant enum", raw)

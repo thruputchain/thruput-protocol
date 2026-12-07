@@ -158,7 +158,9 @@ go run . digests --repo ../.. --check ../../program-digests.json
 ```
 
 `--check` exits 0 when the file matches, 1 when it is stale, 2 on any error.
-CI runs it. With neither flag the file is written to stdout.
+CI runs it. With neither flag the file is written to stdout. The command
+takes no positional arguments; one is exit 2, because the flag parser stops
+at it and would otherwise leave a later `--check` unread.
 
 The file is `{format, procedures[], syscalls, contractSpec, transactionHash}`.
 `format` is `thruput-program-digests-v1`; changing how any digest is computed
@@ -204,15 +206,22 @@ it is written out to the root, then as the one constant of that name in
 another namespace; two candidates are exit 2. A constant that names another
 constant (`const N = BASE;`) is followed hop by hop, each hop resolved where
 the constant holding it is declared, so a root `N = BASE` means the root
-`BASE` even when used inside a namespace that declares its own `BASE`. A cycle
-of constants is exit 2. Anonymous inline structs,
+`BASE` even when used inside a namespace that declares its own `BASE`. A
+member of a named enum is an integer constant too, as XDR makes it, so
+`enum Size { LIMIT = 16 }; typedef opaque Bytes[LIMIT];` is `fixed[16](opaque)`
+and an enum value may name a member. A member is looked up with the constants
+in each namespace: a constant and a member of one name in one namespace, or two
+members elsewhere, are exit 2. Members of anonymous enums are not looked up,
+so a name that only such a member declares is exit 2. A union label follows
+constants only (see below). A cycle of constants or members is exit 2.
+Anonymous inline structs,
 unions and enums are rendered in place. If a base type does not resolve to
 exactly one declaration, an enum value or array bound does not evaluate to an
 integer, or a union label is not valid, generation fails with exit 2 instead
 of embedding the name. A union label is looked up first among the cases of the
 discriminant enum, so a constant of the same name elsewhere cannot capture
 it; otherwise it must be a constant naming such a case, a constant, or a
-numeric literal. `TRUE` and `FALSE` are the labels of a `bool` discriminant.
+numeric literal, never a member of another enum. `TRUE` and `FALSE` are the labels of a `bool` discriminant.
 The discriminant may reach the enum or `bool` through any number of typedefs, and the enum
 may be the anonymous body of a typedef (`typedef enum { A = 0 } Kind;`). Two labels with one value are exit 2. Because each label is its own
 pair, `case A: case B: void;` and separate `case A: void; case B: void;` arms
@@ -227,15 +236,28 @@ only they count towards `k`; they are the nodes that open with `struct(` or
 the cycle reaches the struct or union that closes it. Adding or removing a
 typedef on a cycle therefore changes nothing, while pointing at a different
 struct does. A cycle made of typedefs alone has no such node and is exit 2.
+A struct or union reached through a typedef that `opaque-payloads.txt` lists
+is a different node from the same declaration reached with other payloads
+(see Opaque payloads), so it is `recursive#k` only when it comes back with the
+same payloads: when `Outer`'s bytes carry `Inner` and `Inner`'s carry
+`Record`, both typedefs of one container, `Record`'s shape is written out.
 
 - `procedures[].digest` is SHA-256 of `args + "\x00" + ret`, with `args` the
   argument shapes joined by `,` in declaration order and `void` arguments
   dropped.
 - `transactionHash` is SHA-256 of the shape of `hogd.Transaction`.
-- `contractSpec` is SHA-256 of the shapes of every type declared in
-  `contract_spec.x`, sorted as text and joined by `\n`. Each declaration is
-  hashed as itself, even when another file declares a type of the same
-  qualified name.
+- `contractSpec` is SHA-256 of `spec + "\x00" + wrapper`. `spec` is the
+  shapes of every type declared in `contract_spec.x`, sorted as text and
+  joined by `\n`; each declaration is hashed as itself, even when another
+  file declares a type of the same qualified name. `wrapper` is the shapes of
+  the `contract.x` types a reader decodes to reach the spec in an RV32
+  artifact, joined by `\n` in this order: the enum
+  `hogd.Rv32ArtifactExtensionKind`, the typedef
+  `hogd.Rv32ArtifactExtensions` (the extension list), and the struct
+  `hogd.Rv32ContractSpecExtension`, whose `spec` field
+  `opaque-payloads.txt` lists as carrying the spec. So a change to the
+  extension framing or to the spec extension alone changes the digest. The
+  artifact header before the extension list is not XDR and is not covered.
 - `syscalls` is SHA-256 of the compact JSON encoding of
   `{apiVersion, inputCount, implicitErrors, typeMappings[], syscalls[]}`
   built from `syscalls.yaml`, with keys in that order. Covered:
@@ -276,10 +298,11 @@ struct does. A cycle made of typedefs alone has no such node and is exit 2.
   `experimental`, `dot_zero_type`, `rust_name`, every `name` and
   `description`, and `since_minor`; editing them changes nothing. Syscalls are
   sorted by number.
-- `transactionHash` and `syscalls` find their types by the names
-  `hogd.Transaction` and `hogd.SyscallErrorCode`, and the implicit result
-  codes by their case names, so renaming any of them fails generation
-  (exit 2) rather than being free.
+- `transactionHash`, `syscalls` and `contractSpec` find their types by the
+  names `hogd.Transaction`, `hogd.SyscallErrorCode` and the three wrapper
+  types above, and the implicit result codes by their case names, so
+  renaming any of them, or declaring a wrapper type as another kind, fails
+  generation (exit 2) rather than being free.
 
 ### Opaque payloads
 

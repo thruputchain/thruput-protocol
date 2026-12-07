@@ -218,3 +218,24 @@ func sortedSpanKeys(m map[spanKey]payload) []spanKey {
 	})
 	return out
 }
+
+// payloadSpecialization is a canonical text form of the payload entries a
+// typedef applies to the struct or union it names, used only to tell stack
+// frames apart. Each (declaration, specialization) pair is one frame, and both
+// sets are finite, so digest generation still terminates.
+func payloadSpecialization(via map[string]payload) string {
+	if len(via) == 0 {
+		return ""
+	}
+	fields := make([]string, 0, len(via))
+	for f := range via {
+		fields = append(fields, f)
+	}
+	sort.Strings(fields)
+	var b strings.Builder
+	for _, f := range fields {
+		p := via[f]
+		fmt.Fprintf(&b, "%s=%s:%d:%s;", f, p.multiplicity(), p.inner.kind, p.inner.key)
+	}
+	return b.String()
+}

@@ -30,7 +30,8 @@ field hogd.DbGatewayContractResult.contract_xdr hogd.Contract one
 # RegisteredAuthToken, which has AuthToken's wire format).
 field hogd.TransactionViewQuery.forwarded_tokens hogd.AuthToken one
 
-# With schema_version 2, the only schema today, `spec` is a ContractSpec.
+# With schema_version 2, the only schema today, `spec` is a ContractSpec. The
+# contractSpec digest hashes this struct, so the entry puts the spec under it.
 field hogd.Rv32ContractSpecExtension.spec hogd.ContractSpec one
 
 # The host decodes the minted token's root node (syscall_MintAuthToken_inner).
