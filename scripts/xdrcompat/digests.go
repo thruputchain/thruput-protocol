@@ -502,6 +502,11 @@ func syscallsDigest(m *Model, src []byte, spans map[spanKey]payload) (string, er
 	if err := dec.Decode(&spec); err != nil {
 		return "", fmt.Errorf("syscalls.yaml: %w", err)
 	}
+	// Decode reads one document; a second would be left out of the digest.
+	var extra yaml.Node
+	if err := dec.Decode(&extra); err != io.EOF {
+		return "", fmt.Errorf("syscalls.yaml: more than one document")
+	}
 	enum := m.Enums[syscallErrorEnum]
 	if enum == nil {
 		return "", fmt.Errorf("enum %s is not declared", syscallErrorEnum)
