@@ -53,6 +53,49 @@ func TestPayloadInnerTypeChangesCarryingProcedure(t *testing.T) {
 	}
 }
 
+func TestRepairSlotEnvelopeShapes(t *testing.T) {
+	annotations, err := os.ReadFile(filepath.Join("../..", payloadsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct{ name, changed, omit string }{
+		{"note", "bristlecone.BristleconeNote", ""},
+		{"proposal value", "hogd.ConsensusValue", "bristlecone.BristleconeSafeStatement"},
+		{"SAFE value", "hogd.ConsensusValue", "bristlecone.BristleconeProposal"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m, err := LoadWorkingTree("../..")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if _, err := loadPayloads(m, annotations); err != nil {
+				t.Fatal(err)
+			}
+			// Exercise each path to ConsensusValue independently.
+			delete(m.carriers, declRef{kind: kindStruct, key: tc.omit})
+			digest := func() string {
+				procs, err := procedureDigests(m)
+				if err != nil {
+					t.Fatal(err)
+				}
+				for _, p := range procs {
+					if p.Name == "repair_missing_slot" {
+						return p.Digest
+					}
+				}
+				t.Fatal("repair_missing_slot missing")
+				return ""
+			}
+			before := digest()
+			s := m.Structs[tc.changed]
+			s.Fields = append(s.Fields, Field{Name: "extra", Type: TypeSpec{Base: "int"}})
+			if digest() == before {
+				t.Fatalf("changing %s left repair_missing_slot unchanged", tc.changed)
+			}
+		})
+	}
+}
+
 // A union arm is listed by its field name like a struct field.
 func TestPayloadUnionArmIsCovered(t *testing.T) {
 	want := generate(t, digestRepo)
