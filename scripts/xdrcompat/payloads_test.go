@@ -69,6 +69,45 @@ func TestPayloadUnionArmIsCovered(t *testing.T) {
 	}
 }
 
+func TestCryptographicSchemeSyscallCodes(t *testing.T) {
+	annotations, err := os.ReadFile(filepath.Join("../..", payloadsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for syscall, arg := range map[string]string{"VerifySignature": "scheme", "ChangePublicKeyRegistration": "key_scheme"} {
+		t.Run(syscall, func(t *testing.T) {
+			m, err := LoadWorkingTree("../..")
+			if err != nil {
+				t.Fatal(err)
+			}
+			// Isolate this argument from other paths to the same enum.
+			var entry string
+			for _, line := range strings.Split(string(annotations), "\n") {
+				if strings.HasPrefix(line, "codes syscall:"+syscall+"."+arg+" ") {
+					entry = line
+				}
+			}
+			entries, err := loadPayloads(m, []byte(entry))
+			if err != nil {
+				t.Fatal(err)
+			}
+			spec := []byte("syscall_api_version: {major: 1, minor: 0}\nsyscalls:\n  - name: " + syscall + "\n    inputs: [{name: " + arg + ", typename: int32_t}]\n")
+			digest := func() string {
+				got, err := syscallsDigest(m, spec, entries)
+				if err != nil {
+					t.Fatal(err)
+				}
+				return got
+			}
+			before := digest()
+			m.Enums["hogd.CryptographicScheme"].Cases["MlDsa65"] = "77"
+			if digest() == before {
+				t.Fatal("renumbering MlDsa65 left the syscalls digest unchanged")
+			}
+		})
+	}
+}
+
 // A syscall span listed as carrying a type is covered like an opaque field.
 func TestPayloadSpanInnerTypeChangesSyscalls(t *testing.T) {
 	want := generate(t, digestRepo)
