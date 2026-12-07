@@ -52,6 +52,19 @@ func generate(t *testing.T, repo string) string {
 	return out
 }
 
+func TestShapeDigestRustAnnotations(t *testing.T) {
+	src, err := os.ReadFile("../../shape_intro.x")
+	if err != nil {
+		t.Fatal(err)
+	}
+	line := regexp.MustCompile(`(?m)^typedef opaque ShapeDigest\[32\];[^\n]*`).Find(src)
+	for _, annotation := range []string{"#[rust(newtype)]", "#[rust(no_debug)]"} {
+		if !bytes.Contains(line, []byte(annotation)) {
+			t.Errorf("ShapeDigest typedef lacks %s", annotation)
+		}
+	}
+}
+
 func TestDigestsGolden(t *testing.T) {
 	got := generate(t, digestRepo)
 	want, err := os.ReadFile("testdata/digests/expected.json")
