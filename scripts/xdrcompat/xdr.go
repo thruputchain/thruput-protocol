@@ -54,16 +54,18 @@ func (p Proc) Signature() string {
 	return fmt.Sprintf("%s %s(%s)", p.Ret.String(), p.Name, strings.Join(a, ", "))
 }
 
+// Version and Program numbers, and the keys of Procs, are XDR unsigned
+// 32-bit integers on the wire, so they are stored as uint32 on every build.
 type Version struct {
 	Name, Namespace string
-	Number          int
-	Procs           map[int]Proc
+	Number          uint32
+	Procs           map[uint32]Proc
 	Origin          Origin
 }
 type Program struct {
 	Name, Namespace string
 	Number          uint32
-	Versions        map[int]*Version
+	Versions        map[uint32]*Version
 	Origins         []Origin
 }
 
@@ -462,14 +464,14 @@ func (p *parser) parseProgram(ns string) {
 	p.c.expect("program")
 	n := p.c.next()
 	p.c.expect("{")
-	vs := map[int]*Version{}
+	vs := map[uint32]*Version{}
 	for p.c.peek(0) != "" && p.c.peek(0) != "}" {
 		if !p.c.accept("version") {
 			failf("expected version in program %s, got %q", n, p.c.peek(0))
 		}
 		vn := p.c.next()
 		p.c.expect("{")
-		ps := map[int]Proc{}
+		ps := map[uint32]Proc{}
 		for p.c.peek(0) != "" && p.c.peek(0) != "}" {
 			ret := parseTypeSpec(p.c)
 			pn := p.c.next()
@@ -486,7 +488,7 @@ func (p *parser) parseProgram(ns string) {
 			}
 			p.c.expect(")")
 			p.c.expect("=")
-			num := parseInt(parseValue(p.c, ";"))
+			num := parseRPCNumber(parseValue(p.c, ";"), "procedure")
 			p.c.accept(";")
 			if _, ok := ps[num]; ok {
 				failf("duplicate procedure number %d in %s.%s", num, n, vn)
@@ -495,7 +497,7 @@ func (p *parser) parseProgram(ns string) {
 		}
 		p.c.expect("}")
 		p.c.expect("=")
-		vnum := parseInt(parseValue(p.c, ";"))
+		vnum := parseRPCNumber(parseValue(p.c, ";"), "version")
 		p.c.accept(";")
 		if _, ok := vs[vnum]; ok {
 			failf("duplicate version number %d in program %s", vnum, n)
@@ -504,7 +506,7 @@ func (p *parser) parseProgram(ns string) {
 	}
 	p.c.expect("}")
 	p.c.expect("=")
-	pnum := parseProgramNumber(parseValue(p.c, ";"))
+	pnum := parseRPCNumber(parseValue(p.c, ";"), "program")
 	p.c.accept(";")
 	k := qualify(ns, n)
 	if old, ok := p.m.Programs[k]; ok {
@@ -523,34 +525,23 @@ func (p *parser) parseProgram(ns string) {
 	p.m.Programs[k] = &Program{n, ns, pnum, vs, []Origin{p.origin}}
 }
 
-// parseProgramNumber parses an RPC program number, which is a uint32 on the
-// wire, so the value is the same on every build whatever the width of int.
-// Like parseInt, a 0x prefix is hex and anything else is decimal.
-func parseProgramNumber(t string) uint32 {
+// parseRPCNumber parses a program, version or procedure number. Each is an
+// XDR unsigned 32-bit integer on the wire, so the value is the same on every
+// build whatever the width of int. As in XDR, a 0x prefix is hex, any other
+// leading 0 is octal, and anything else is decimal; `'` separates digits.
+func parseRPCNumber(t, what string) uint32 {
 	s, base := strings.ReplaceAll(t, "'", ""), 10
-	if strings.HasPrefix(strings.ToLower(s), "0x") {
+	switch {
+	case strings.HasPrefix(strings.ToLower(s), "0x"):
 		s, base = s[2:], 16
+	case len(s) > 1 && s[0] == '0':
+		s, base = s[1:], 8
 	}
 	n, err := strconv.ParseUint(s, base, 32)
 	if err != nil {
-		failf("bad program number %q: want an unsigned 32-bit integer", t)
+		failf("bad %s number %q: want an XDR unsigned 32-bit integer", what, t)
 	}
 	return uint32(n)
-}
-func parseInt(t string) int {
-	t = strings.ReplaceAll(t, "'", "")
-	if strings.HasPrefix(strings.ToLower(t), "0x") {
-		n, e := strconv.ParseInt(t[2:], 16, 64)
-		if e != nil {
-			failf("bad hex number %q", t)
-		}
-		return int(n)
-	}
-	n, e := strconv.Atoi(t)
-	if e != nil {
-		failf("bad number %q", t)
-	}
-	return n
 }
 
 func (m *Model) hasType(k string) bool {
@@ -633,18 +624,6 @@ func (m *Model) constValue(ns, v string) string {
 	return cur
 }
 
-// shapeMode selects how much of a declaration the canonical form keeps.
-type shapeMode int
-
-const (
-	// shapeCompat is the compatibility checker's view: an enum is one 32-bit
-	// integer and a recursive reference carries the type's key.
-	shapeCompat shapeMode = iota
-	// shapeDigest is the digest view: names never appear, an enum lists its
-	// numeric case values, and a recursive reference is a depth index.
-	shapeDigest
-)
-
 // constInt evaluates a constant name or literal to an integer, following alias
 // chains and accepting decimal and hex spellings with the C++14 digit separator
 // `'` the repository's .x files use (`2'000'000`).
@@ -673,10 +652,10 @@ func suffixParts(s string) (string, string) {
 	return s[:1], s[1 : len(s)-1]
 }
 func (m *Model) wireType(t TypeSpec, ns string, seen map[string]bool) string {
-	return m.shapeType(t, ns, sortedKeys(seen), shapeCompat)
+	return m.shapeType(t, ns, sortedKeys(seen))
 }
 func (m *Model) wireDecl(k string, seen map[string]bool) string {
-	return m.shapeDecl(k, sortedKeys(seen), shapeCompat)
+	return m.shapeDecl(k, sortedKeys(seen))
 }
 
 // problem records a construct the digest view cannot reduce to numbers and
@@ -721,17 +700,12 @@ func isPrimitive(b string) bool {
 	return len(w) > 0
 }
 
-// shapeType and shapeDecl carry the declaration stack as a slice so digest
-// mode can name a recursive reference by depth rather than by type name.
-func (m *Model) shapeType(t TypeSpec, ns string, stack []string, mode shapeMode) string {
+// shapeType and shapeDecl are the compatibility view of a type: the stack
+// holds declaration keys, and a recursive reference carries the type's key.
+func (m *Model) shapeType(t TypeSpec, ns string, stack []string) string {
 	b := t.Base
-	switch k, ok := m.lookup(ns, b); {
-	case t.Inline != nil && mode == shapeDigest:
-		b = m.shapeInline(t.Inline, ns, stack)
-	case ok && m.hasType(k):
-		b = m.shapeDecl(k, stack, mode)
-	case mode == shapeDigest && !isPrimitive(b):
-		m.problem("type %q does not resolve to one declaration (referenced from namespace %q)", b, ns)
+	if k, ok := m.lookup(ns, b); ok && m.hasType(k) {
+		b = m.shapeDecl(k, stack)
 	}
 	if t.Pointer {
 		b = "optional(" + b + ")"
@@ -739,15 +713,236 @@ func (m *Model) shapeType(t TypeSpec, ns string, stack []string, mode shapeMode)
 	if t.Suffix != "" {
 		kind, bound := suffixParts(t.Suffix)
 		if bound != "" {
-			if mode == shapeDigest {
-				n, ok := m.constInt(ns, bound)
-				if !ok {
-					m.problem("bound %q does not evaluate to an integer", bound)
-				}
-				bound = strconv.FormatInt(n, 10)
-			} else {
-				bound = m.numeric(ns, bound)
+			bound = m.numeric(ns, bound)
+		}
+		if kind == "[" {
+			b = "fixed[" + bound + "](" + b + ")"
+		} else {
+			b = "var<" + bound + ">(" + b + ")"
+		}
+	}
+	return b
+}
+func (m *Model) shapeDecl(k string, stack []string) string {
+	for _, x := range stack {
+		if x == k {
+			return "recursive(" + k + ")"
+		}
+	}
+	n := append(append([]string(nil), stack...), k)
+	if d := m.Typedefs[k]; d != nil {
+		return m.shapeType(d.Type, d.Namespace, n)
+	}
+	if d := m.Structs[k]; d != nil {
+		p := make([]string, len(d.Fields))
+		for i, f := range d.Fields {
+			p[i] = m.shapeType(f.Type, d.Namespace, n)
+		}
+		return "struct(" + strings.Join(p, ",") + ")"
+	}
+	if m.Enums[k] != nil {
+		// Every XDR enum is one 32-bit integer. In compat mode its cases
+		// constrain valid values (checked separately by R4) but add no bytes.
+		return "enum"
+	}
+	if d := m.Unions[k]; d != nil {
+		return m.shapeUnion(d, n)
+	}
+	return k
+}
+func (m *Model) shapeUnion(u *Union, stack []string) string {
+	var p []string
+	for _, a := range u.Arms {
+		l := make([]string, len(a.Labels))
+		for i, x := range a.Labels {
+			l[i] = m.unionLabelValue(u, x)
+		}
+		sort.Strings(l)
+		p = append(p, strings.Join(l, "|")+"=>"+m.shapeType(a.Field.Type, u.Namespace, stack))
+	}
+	if u.Default != nil {
+		p = append(p, "default=>"+m.shapeType(u.Default.Type, u.Namespace, stack))
+	}
+	sort.Strings(p)
+	return "union(" + m.shapeType(u.Discriminant.Type, u.Namespace, stack) + ";" + strings.Join(p, ",") + ")"
+}
+func (m *Model) unionLabelValue(u *Union, value string) string {
+	value = m.constValue(u.Namespace, value)
+	if key, ok := m.lookup(u.Namespace, u.Discriminant.Type.Base); ok {
+		if enum := m.Enums[key]; enum != nil {
+			if enumValue, present := enum.Cases[value]; present {
+				return m.numeric(enum.Namespace, enumValue)
 			}
+		}
+	}
+	return m.numeric(u.Namespace, value)
+}
+
+// The digest view. Names never appear in a digest shape, so every name is
+// resolved to exactly one declaration in the context that wrote it, and
+// anything that cannot be is a problem rather than a guess.
+
+// declKind says which of the model's maps holds a declaration. One qualified
+// name may be declared once per kind, in different files (contract.x's enum
+// hogd.ContractType and contract_spec.x's union of the same name).
+type declKind int
+
+const (
+	kindStruct declKind = iota
+	kindEnum
+	kindUnion
+	kindTypedef
+)
+
+// declRef identifies one named declaration.
+type declRef struct {
+	kind declKind
+	key  string
+}
+
+// scope is where a name is written: the namespace and the file of the
+// declaration or procedure that contains it.
+type scope struct {
+	ns, file string
+}
+
+// frame is one node on the digest declaration stack. id is a declRef for a
+// named declaration and the *Struct or *Union pointer for an inline body, so
+// both are recognized when a recursive reference returns to them. structural
+// frames emit a struct( or union( node; typedef frames emit none.
+type frame struct {
+	id         any
+	structural bool
+}
+
+// declsNamed lists every declaration whose qualified name is key.
+func (m *Model) declsNamed(key string) []declRef {
+	var out []declRef
+	if m.Structs[key] != nil {
+		out = append(out, declRef{kindStruct, key})
+	}
+	if m.Enums[key] != nil {
+		out = append(out, declRef{kindEnum, key})
+	}
+	if m.Unions[key] != nil {
+		out = append(out, declRef{kindUnion, key})
+	}
+	if m.Typedefs[key] != nil {
+		out = append(out, declRef{kindTypedef, key})
+	}
+	return out
+}
+
+func (m *Model) declFile(r declRef) string {
+	switch r.kind {
+	case kindStruct:
+		return m.Structs[r.key].Origin.Path
+	case kindEnum:
+		return m.Enums[r.key].Origin.Path
+	case kindUnion:
+		return m.Unions[r.key].Origin.Path
+	default:
+		return m.Typedefs[r.key].Origin.Path
+	}
+}
+
+func (m *Model) declScope(r declRef) scope {
+	switch r.kind {
+	case kindStruct:
+		return scope{m.Structs[r.key].Namespace, m.Structs[r.key].Origin.Path}
+	case kindEnum:
+		return scope{m.Enums[r.key].Namespace, m.Enums[r.key].Origin.Path}
+	case kindUnion:
+		return scope{m.Unions[r.key].Namespace, m.Unions[r.key].Origin.Path}
+	default:
+		return scope{m.Typedefs[r.key].Namespace, m.Typedefs[r.key].Origin.Path}
+	}
+}
+
+// resolveType finds the one declaration a type name written in sc denotes.
+// It tries the writer's namespace and then each enclosing namespace out to the
+// root. Where one qualified name has several declarations, the one in the
+// writer's file wins. If no enclosing namespace declares the name, a single
+// declaration of it in any other namespace is taken. Anything else, including
+// two candidates, is a problem.
+func (m *Model) resolveType(sc scope, name string) (declRef, bool) {
+	pick := func(c []declRef) (declRef, bool) {
+		if len(c) == 1 {
+			return c[0], true
+		}
+		var same []declRef
+		for _, r := range c {
+			if m.declFile(r) == sc.file {
+				same = append(same, r)
+			}
+		}
+		if len(same) == 1 {
+			return same[0], true
+		}
+		m.problem("type %q is ambiguous where it is referenced (namespace %q, file %q)", name, sc.ns, sc.file)
+		return declRef{}, false
+	}
+	for ns := sc.ns; ; {
+		if c := m.declsNamed(qualify(ns, name)); len(c) > 0 {
+			return pick(c)
+		}
+		if ns == "" {
+			break
+		}
+		if i := strings.LastIndex(ns, "."); i >= 0 {
+			ns = ns[:i]
+		} else {
+			ns = ""
+		}
+	}
+	var c []declRef
+	for _, k := range sortedKeys(m.typeKeys()) {
+		if strings.HasSuffix(k, "."+name) {
+			c = append(c, m.declsNamed(k)...)
+		}
+	}
+	if len(c) == 1 {
+		return c[0], true
+	}
+	if len(c) == 0 {
+		m.problem("type %q does not resolve to a declaration (referenced from namespace %q)", name, sc.ns)
+	} else {
+		m.problem("type %q is ambiguous where it is referenced (namespace %q, file %q)", name, sc.ns, sc.file)
+	}
+	return declRef{}, false
+}
+
+// canonicalScalar gives equivalent spellings of one built-in type one form.
+func canonicalScalar(b string) string {
+	if b == "unsigned" {
+		return "unsigned int"
+	}
+	return b
+}
+
+func (m *Model) digestType(t TypeSpec, sc scope, stack []frame) string {
+	var b string
+	switch {
+	case t.Inline != nil:
+		b = m.digestInline(t.Inline, sc, stack)
+	case isPrimitive(t.Base):
+		b = canonicalScalar(t.Base)
+	default:
+		if r, ok := m.resolveType(sc, t.Base); ok {
+			b = m.digestDecl(r, stack)
+		}
+	}
+	if t.Pointer {
+		b = "optional(" + b + ")"
+	}
+	if t.Suffix != "" {
+		kind, bound := suffixParts(t.Suffix)
+		if bound != "" {
+			n, ok := m.constInt(sc.ns, bound)
+			if !ok {
+				m.problem("bound %q does not evaluate to an integer", bound)
+			}
+			bound = strconv.FormatInt(n, 10)
 		}
 		if kind == "[" {
 			b = "fixed[" + bound + "](" + b + ")"
@@ -758,79 +953,68 @@ func (m *Model) shapeType(t TypeSpec, ns string, stack []string, mode shapeMode)
 	return b
 }
 
-// shapeInline renders an anonymous struct, union or enum. It occupies one
-// frame of the declaration stack so recursive depth stays consistent.
-func (m *Model) shapeInline(d any, ns string, stack []string) string {
-	n := append(append([]string(nil), stack...), "")
+func (m *Model) digestDecl(r declRef, stack []frame) string {
+	f := frame{r, r.kind != kindTypedef}
+	if s, done := m.digestBackReference(f, stack); done {
+		return s
+	}
+	n := append(append([]frame(nil), stack...), f)
+	sc := m.declScope(r)
+	switch r.kind {
+	case kindTypedef:
+		return m.digestType(m.Typedefs[r.key].Type, sc, n)
+	case kindStruct:
+		return m.digestStruct(m.Structs[r.key], sc, n)
+	case kindEnum:
+		return m.shapeEnum(m.Enums[r.key])
+	default:
+		return m.digestUnion(m.Unions[r.key], sc, n)
+	}
+}
+
+// digestInline renders an anonymous struct, union or enum written in sc. A
+// struct or union body is a frame of its own, identified by its pointer, so
+// a reference back to it (through the typedef that names it) is recursive.
+func (m *Model) digestInline(d any, sc scope, stack []frame) string {
 	switch d := d.(type) {
-	case *Struct:
-		c := *d
-		c.Namespace = ns
-		return m.shapeStruct(&c, n)
-	case *Union:
-		c := *d
-		c.Namespace = ns
-		return m.shapeUnion(&c, n, shapeDigest)
+	case *Struct, *Union:
+		f := frame{d, true}
+		if s, done := m.digestBackReference(f, stack); done {
+			return s
+		}
+		n := append(append([]frame(nil), stack...), f)
+		if s, ok := d.(*Struct); ok {
+			return m.digestStruct(s, sc, n)
+		}
+		return m.digestUnion(d.(*Union), sc, n)
 	case *Enum:
-		c := *d
-		c.Namespace = ns
-		return m.shapeEnum(&c)
+		return m.shapeEnum(inlineEnum(d, sc))
 	}
 	m.problem("unknown inline declaration %T", d)
 	return ""
 }
-func (m *Model) shapeStruct(d *Struct, stack []string) string {
+
+// inlineEnum is an anonymous enum with the namespace its case values are
+// evaluated in.
+func inlineEnum(e *Enum, sc scope) *Enum {
+	c := *e
+	c.Namespace = sc.ns
+	return &c
+}
+
+func (m *Model) digestStruct(d *Struct, sc scope, stack []frame) string {
 	p := make([]string, len(d.Fields))
 	for i, f := range d.Fields {
-		p[i] = m.shapeType(f.Type, d.Namespace, stack, shapeDigest)
+		p[i] = m.digestType(f.Type, sc, stack)
 	}
 	return "struct(" + strings.Join(p, ",") + ")"
 }
 func (m *Model) shapeEnum(d *Enum) string {
 	return "enum(" + strings.Join(m.enumValues(d), ",") + ")"
 }
-func (m *Model) shapeDecl(k string, stack []string, mode shapeMode) string {
-	if mode == shapeDigest {
-		if s, done := m.digestBackReference(k, stack); done {
-			return s
-		}
-	} else {
-		for _, x := range stack {
-			if x == k {
-				return "recursive(" + k + ")"
-			}
-		}
-	}
-	n := append(append([]string(nil), stack...), k)
-	if d := m.Typedefs[k]; d != nil {
-		return m.shapeType(d.Type, d.Namespace, n, mode)
-	}
-	if d := m.Structs[k]; d != nil {
-		if mode == shapeDigest {
-			return m.shapeStruct(d, n)
-		}
-		p := make([]string, len(d.Fields))
-		for i, f := range d.Fields {
-			p[i] = m.shapeType(f.Type, d.Namespace, n, mode)
-		}
-		return "struct(" + strings.Join(p, ",") + ")"
-	}
-	if d := m.Enums[k]; d != nil {
-		// Every XDR enum is one 32-bit integer. In compat mode its cases
-		// constrain valid values (checked separately by R4) but add no bytes.
-		if mode == shapeCompat {
-			return "enum"
-		}
-		return m.shapeEnum(d)
-	}
-	if d := m.Unions[k]; d != nil {
-		return m.shapeUnion(d, n, mode)
-	}
-	return k
-}
 
-// digestBackReference decides whether a reference to k on the declaration
-// stack is recursive in the digest view.
+// digestBackReference decides whether f, about to be entered, is a recursive
+// reference to a frame already on the stack.
 //
 // Only struct and union frames (named or inline) emit a node, so only they
 // are targets, and recursive#k counts only them: k is the number of struct and
@@ -838,23 +1022,22 @@ func (m *Model) shapeDecl(k string, stack []string, mode shapeMode) string {
 // no node of its own; one already on the stack is expanded again, which
 // reaches the struct or union that closes the cycle. A cycle made of typedefs
 // alone has no such node and is a digest problem.
-func (m *Model) digestBackReference(k string, stack []string) (string, bool) {
-	structural := func(x string) bool { return m.Typedefs[x] == nil }
+func (m *Model) digestBackReference(f frame, stack []frame) (string, bool) {
 	for i := len(stack) - 1; i >= 0; i-- {
-		if stack[i] != k {
+		if stack[i].id != f.id {
 			continue
 		}
 		depth := 0
 		for _, x := range stack[i+1:] {
-			if structural(x) {
+			if x.structural {
 				depth++
 			}
 		}
-		if structural(k) {
+		if f.structural {
 			return "recursive#" + strconv.Itoa(depth), true
 		}
 		if depth == 0 {
-			m.problem("typedef %q is recursive without an enclosing struct or union", k)
+			m.problem("typedef %q is recursive without an enclosing struct or union", f.id.(declRef).key)
 			return "recursive", true
 		}
 		return "", false
@@ -864,7 +1047,7 @@ func (m *Model) digestBackReference(k string, stack []string) (string, bool) {
 
 // enumValues lists an enum's case values sorted numerically. A value that
 // does not evaluate is a digest problem; it sorts last, as text, so the
-// compat-adjacent callers still get a stable answer.
+// output stays stable.
 func (m *Model) enumValues(e *Enum) []string {
 	type val struct {
 		n  int64
@@ -898,44 +1081,25 @@ func (m *Model) enumValues(e *Enum) []string {
 	}
 	return out
 }
-func (m *Model) shapeUnion(u *Union, stack []string, mode shapeMode) string {
-	if mode == shapeDigest {
-		return m.shapeUnionDigest(u, stack)
-	}
-	var p []string
-	for _, a := range u.Arms {
-		l := make([]string, len(a.Labels))
-		for i, x := range a.Labels {
-			l[i] = m.unionLabelValue(u, x, mode)
-		}
-		sort.Strings(l)
-		p = append(p, strings.Join(l, "|")+"=>"+m.shapeType(a.Field.Type, u.Namespace, stack, mode))
-	}
-	if u.Default != nil {
-		p = append(p, "default=>"+m.shapeType(u.Default.Type, u.Namespace, stack, mode))
-	}
-	sort.Strings(p)
-	return "union(" + m.shapeType(u.Discriminant.Type, u.Namespace, stack, mode) + ";" + strings.Join(p, ",") + ")"
-}
 
-// shapeUnionDigest renders a union as one label=>payload pair per label, so
+// digestUnion renders a union as one label=>payload pair per label, so
 // `case A: case B: void;` and separate `case A: void; case B: void;` arms,
 // which encode identically, have one shape. Pairs sort by label value, with
 // default last; a label value that appears twice is a digest problem.
-func (m *Model) shapeUnionDigest(u *Union, stack []string) string {
+func (m *Model) digestUnion(u *Union, sc scope, stack []frame) string {
 	type pair struct {
 		n       int64
 		payload string
 	}
+	enum, isBool := m.discriminantBase(u.Discriminant.Type, sc)
 	var ps []pair
 	seen := map[int64]bool{}
 	for _, a := range u.Arms {
-		payload := m.shapeType(a.Field.Type, u.Namespace, stack, shapeDigest)
+		payload := m.digestType(a.Field.Type, sc, stack)
 		for _, x := range a.Labels {
-			l := m.unionLabelValue(u, x, shapeDigest)
-			n, err := strconv.ParseInt(l, 10, 64)
-			if err != nil {
-				continue // already recorded as a problem
+			n, ok := m.digestLabel(x, sc, enum, isBool)
+			if !ok {
+				continue // recorded as a problem
 			}
 			if seen[n] {
 				m.problem("union label %q repeats the value %d", x, n)
@@ -950,95 +1114,107 @@ func (m *Model) shapeUnionDigest(u *Union, stack []string) string {
 		p = append(p, strconv.FormatInt(x.n, 10)+"=>"+x.payload)
 	}
 	if u.Default != nil {
-		p = append(p, "default=>"+m.shapeType(u.Default.Type, u.Namespace, stack, shapeDigest))
+		p = append(p, "default=>"+m.digestType(u.Default.Type, sc, stack))
 	}
-	return "union(" + m.shapeType(u.Discriminant.Type, u.Namespace, stack, shapeDigest) + ";" + strings.Join(p, ",") + ")"
+	return "union(" + m.digestType(u.Discriminant.Type, sc, stack) + ";" + strings.Join(p, ",") + ")"
 }
-func (m *Model) unionLabelValue(u *Union, value string, mode shapeMode) string {
-	raw := value
-	value = m.constValue(u.Namespace, value)
-	var enum *Enum
-	if mode == shapeDigest {
-		var isBool bool
-		enum, isBool = m.discriminantBase(u)
-		if isBool {
-			switch value {
-			case "TRUE":
-				return "1"
-			case "FALSE":
-				return "0"
-			}
+
+// digestLabel evaluates a union case label. The label is looked up in the
+// discriminant enum before anything else, so a constant of the same name
+// elsewhere cannot capture it; then it may be a constant naming a case, or a
+// constant or literal integer.
+func (m *Model) digestLabel(raw string, sc scope, enum *Enum, isBool bool) (int64, bool) {
+	if isBool {
+		switch m.constValue(sc.ns, raw) {
+		case "TRUE":
+			return 1, true
+		case "FALSE":
+			return 0, true
 		}
-	} else if key, ok := m.lookup(u.Namespace, u.Discriminant.Type.Base); ok {
-		enum = m.Enums[key]
 	}
 	if enum != nil {
-		if enumValue, present := enum.Cases[value]; present {
-			return m.labelNumber(enum.Namespace, enumValue, raw, mode)
+		v, present := enum.Cases[raw]
+		if !present {
+			v, present = enum.Cases[m.constValue(sc.ns, raw)]
 		}
-		if mode == shapeDigest {
-			if n, ok := m.constInt(u.Namespace, value); ok {
-				return strconv.FormatInt(n, 10)
+		if present {
+			n, ok := m.constInt(enum.Namespace, v)
+			if !ok {
+				m.problem("union label %q does not evaluate to an integer", raw)
 			}
-			m.problem("union label %q is not a case of its discriminant enum", raw)
-			return value
+			return n, ok
 		}
 	}
-	return m.labelNumber(u.Namespace, value, raw, mode)
+	n, ok := m.constInt(sc.ns, raw)
+	if !ok {
+		if enum != nil {
+			m.problem("union label %q is not a case of its discriminant enum", raw)
+		} else {
+			m.problem("union label %q does not evaluate to an integer", raw)
+		}
+	}
+	return n, ok
 }
 
 // discriminantBase follows a union's discriminant through typedefs of plain
-// (non-array, non-optional) types and reports the enum it ends at, or whether
-// it ends at bool, so labels are read the same way through any alias.
-func (m *Model) discriminantBase(u *Union) (*Enum, bool) {
-	t, ns := u.Discriminant.Type, u.Namespace
+// (non-array, non-optional) types and reports the enum it ends at, named or
+// inline, or whether it ends at bool, so labels are read the same way through
+// any alias.
+func (m *Model) discriminantBase(t TypeSpec, sc scope) (*Enum, bool) {
 	for depth := 0; depth < 32; depth++ {
-		if t.Pointer || t.Suffix != "" || t.Inline != nil {
+		if t.Pointer || t.Suffix != "" {
+			return nil, false
+		}
+		if t.Inline != nil {
+			if e, ok := t.Inline.(*Enum); ok {
+				return inlineEnum(e, sc), false
+			}
 			return nil, false
 		}
 		if t.Base == "bool" {
 			return nil, true
 		}
-		key, ok := m.lookup(ns, t.Base)
+		if isPrimitive(t.Base) {
+			return nil, false
+		}
+		r, ok := m.resolveType(sc, t.Base)
 		if !ok {
 			return nil, false
 		}
-		if e := m.Enums[key]; e != nil {
-			return e, false
-		}
-		d := m.Typedefs[key]
-		if d == nil {
+		switch r.kind {
+		case kindEnum:
+			return m.Enums[r.key], false
+		case kindTypedef:
+			t, sc = m.Typedefs[r.key].Type, m.declScope(r)
+		default:
 			return nil, false
 		}
-		t, ns = d.Type, d.Namespace
 	}
 	return nil, false
 }
-func (m *Model) labelNumber(ns, v, raw string, mode shapeMode) string {
-	if mode == shapeDigest {
-		n, ok := m.constInt(ns, v)
-		if !ok {
-			m.problem("union label %q does not evaluate to an integer", raw)
-			return v
-		}
-		return strconv.FormatInt(n, 10)
-	}
-	return m.numeric(ns, v)
-}
 
 // procShape is the digest-mode canonical form of a procedure's argument and
-// result types. Arguments are joined in declaration order.
+// result types, written in namespace ns. Arguments are joined in declaration
+// order.
 func (m *Model) procShape(p Proc, ns string) (args string, ret string) {
+	sc := scope{ns, p.Origin.Path}
 	a := make([]string, len(p.Args))
 	for i, x := range p.Args {
-		a[i] = m.shapeType(x, ns, nil, shapeDigest)
+		a[i] = m.digestType(x, sc, nil)
 	}
-	return strings.Join(a, ","), m.shapeType(p.Ret, ns, nil, shapeDigest)
+	return strings.Join(a, ","), m.digestType(p.Ret, sc, nil)
 }
 
-// declShape is the digest-mode canonical form of the declaration keyed key.
+// declShape is the digest-mode canonical form of the declaration with
+// qualified name key. A key with more than one declaration is a problem; use
+// declRefShapeChecked to name one.
 func (m *Model) declShape(key string) string {
-	return m.shapeDecl(key, nil, shapeDigest)
+	c := m.declsNamed(key)
+	if len(c) != 1 {
+		m.problem("%q names %d declarations", key, len(c))
+		return ""
+	}
+	return m.digestDecl(c[0], nil)
 }
 
 // procShapeChecked is procShape, failing instead of embedding a name or raw
@@ -1053,6 +1229,13 @@ func (m *Model) procShapeChecked(p Proc, ns string) (args, ret string, err error
 func (m *Model) declShapeChecked(key string) (string, error) {
 	m.problems = nil
 	s := m.declShape(key)
+	return s, m.takeProblems()
+}
+
+// declRefShapeChecked is declShapeChecked for one declaration of a name.
+func (m *Model) declRefShapeChecked(r declRef) (string, error) {
+	m.problems = nil
+	s := m.digestDecl(r, nil)
 	return s, m.takeProblems()
 }
 func (m *Model) procWireSignature(p Proc, ns string) string {

@@ -423,3 +423,38 @@ func TestDigestsProgramNumbersAreUint32(t *testing.T) {
 		}
 	}
 }
+
+// The host admits an artifact by syscall_api_version, so a version bump that
+// leaves every layout alone must still change the syscalls digest.
+func TestSyscallDigestCoversAPIVersion(t *testing.T) {
+	want := generate(t, digestRepo)
+	for _, c := range [][2]string{{"major: 1", "major: 2"}, {"minor: 3", "minor: 0"}} {
+		assertOnlySyscallsChanged(t, generate(t, editFile(t, "syscalls.yaml", c[0], c[1])), want, "editing "+c[0])
+	}
+	repo := editFile(t, "syscalls.yaml", "syscall_api_version:\n  major: 1\n  minor: 3\n", "")
+	if code, _, errs := runDigestsCmd(t, "--repo", repo); code != 2 || !strings.Contains(errs, "syscall_api_version") {
+		t.Fatalf("missing syscall_api_version: exit %d: %s", code, errs)
+	}
+}
+
+// `unsigned` and `unsigned int` declare one type, as do uint32_t and an XDR
+// unsigned int passed the same way.
+func TestSyscallDigestCanonicalScalars(t *testing.T) {
+	want := generate(t, digestRepo)
+	if got := generate(t, editFile(t, "sched.x", "typedef unsigned int Weight;", "typedef unsigned Weight;")); got != want {
+		t.Fatalf("respelling unsigned int changed the digests:\n%s", got)
+	}
+}
+
+func TestDigestsRenderRPCNumbersAsUint32(t *testing.T) {
+	repo := copyDigestRepo(t, func(name, s string) string {
+		if name == "aaa.x" {
+			return s + "program Octal { version OctalV1 { void octal_ping(void) = 0x80000000; } = 010; } = 0x20000003;\n"
+		}
+		return s
+	})
+	out := generate(t, repo)
+	if !strings.Contains(out, "\"version\": 8,\n      \"procedure\": 2147483648,") {
+		t.Fatalf("version 010 / procedure 0x80000000 not rendered as 8 / 2147483648:\n%s", out)
+	}
+}
