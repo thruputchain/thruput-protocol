@@ -432,12 +432,15 @@ the enums whose cases it holds:
 
 ```text
 codes <Owner>.<field> <Enum> [<Enum> ...]
+codes syscall:<Syscall>.<argument> <Enum> [<Enum> ...]
 ```
 
 `<Owner>` must name exactly one struct or union (the field is then an arm or
 the default), not a typedef. The field's type must be a built-in integer
 (`int`, `unsigned int`, `hyper`, `unsigned hyper`), directly or through
 typedefs, or an array or optional of one; then each element holds a code.
+For a syscall, the names must identify one non-span integer input or output
+in `syscalls.yaml`. Its shape in the syscalls digest gets the same suffix.
 Each `<Enum>` must name exactly one enum. A listed field's shape is its own
 shape followed by `codes(...)`, the shapes of its enums sorted as text and
 joined by `,`, so the order the enums are listed in is free. Changing, adding
