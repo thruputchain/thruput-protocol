@@ -244,13 +244,54 @@ func TestDigestFixtureShapes(t *testing.T) {
 	if got != want {
 		t.Fatalf("got  %s\nwant %s", got, want)
 	}
-	// The golden transactionHash must be the hash of exactly that shape.
+	// The golden transactionHash must be the hash of exactly the shapes of
+	// Transaction and of what its signature and derived hashes are made from,
+	// in the documented order.
+	all := strings.Join([]string{
+		want,
+		"struct(int,var<256>(opaque))",    // DomainSeparator
+		"fixed[32](opaque)",               // NetworkHash
+		"union(int;0=>fixed[32](opaque))", // PublicKey
+		"struct(fixed[32](opaque),fixed[32](opaque))", // ContractDeploymentHashPreimage
+	}, "\n")
 	golden, err := os.ReadFile("testdata/digests/expected.json")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(golden), sha256Hex(want)) {
-		t.Fatal("golden transactionHash is not sha256 of the Transaction shape")
+	if !strings.Contains(string(golden), `"transactionHash": "`+sha256Hex(all)+`"`) {
+		t.Fatal("golden transactionHash is not sha256 of the documented shapes")
+	}
+}
+
+// The CLI signs cxs(DomainSeparator) || NetworkHash || xdr(Transaction),
+// names keys and pubkey accounts by hashes that start with a DomainSeparator,
+// and derives a deployed address from ContractDeploymentHashPreimage. None of
+// these is reached from Transaction, so each is hashed beside it: a change to
+// any of them makes hogd reject, or disagree with, what the CLI computes.
+func TestTransactionHashCoversSigningPreimages(t *testing.T) {
+	want := generate(t, digestRepo)
+	pick := func(d Digests) string { return d.TransactionHash }
+	re := regexp.MustCompile(`"transactionHash": "[0-9a-f]{64}"`)
+	for _, c := range []struct{ name, from, to string }{
+		{"domain separator", "opaque domain_separator<256>;", "opaque domain_separator<256>;\n  int extra;"},
+		{"network hash", "typedef opaque NetworkHash[32];", "typedef opaque NetworkHash[64];"},
+		{"public key", "opaque ed25519[32];", "opaque ed25519[33];"},
+		{"deployment preimage", "opaque contract_hash[32];", "opaque contract_hash[32];\n  opaque network[32];"},
+	} {
+		got := generate(t, editFile(t, "transaction.x", c.from, c.to))
+		if manifestField(t, got, pick) == manifestField(t, want, pick) {
+			t.Errorf("%s: a layout change left transactionHash unchanged", c.name)
+		}
+		if strings.Replace(got, re.FindString(got), re.FindString(want), 1) != want {
+			t.Errorf("%s: a digest other than transactionHash changed", c.name)
+		}
+	}
+	// The types are found by name, so losing one fails rather than drops it.
+	for _, name := range []string{"DomainSeparator", "NetworkHash", "PublicKey", "ContractDeploymentHashPreimage"} {
+		code, _, errs := runDigestsCmd(t, "--repo", editFile(t, "transaction.x", name, name+"Renamed"))
+		if code != 2 || !strings.Contains(errs, "hogd."+name) {
+			t.Errorf("%s renamed: exit %d: %s", name, code, errs)
+		}
 	}
 }
 
