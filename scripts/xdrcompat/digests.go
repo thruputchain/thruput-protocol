@@ -83,13 +83,18 @@ func sha256Hex(parts ...string) string {
 	return hex.EncodeToString(h[:])
 }
 
-// ComputeDigests derives every digest from the model and the syscall spec.
-func ComputeDigests(m *Model, syscallsYAML []byte) (*Digests, error) {
+// ComputeDigests derives every digest from the model, the syscall spec and
+// the opaque payload list.
+func ComputeDigests(m *Model, syscallsYAML, payloads []byte) (*Digests, error) {
+	spans, err := loadPayloads(m, payloads)
+	if err != nil {
+		return nil, err
+	}
 	procs, err := procedureDigests(m)
 	if err != nil {
 		return nil, err
 	}
-	sys, err := syscallsDigest(m, syscallsYAML)
+	sys, err := syscallsDigest(m, syscallsYAML, spans)
 	if err != nil {
 		return nil, err
 	}
@@ -317,9 +322,14 @@ var cScalarAsXDR = map[string]string{
 	"uint64_t": "unsigned hyper",
 }
 
+// syscallHostNamespace is where hogd's gen_syscall_inner_h writes argument
+// type names, unqualified, so they are resolved from there: hogd, then the
+// root.
+const syscallHostNamespace = "hogd"
+
 // argShape reduces a syscall argument's type name to its layout: a C scalar
 // in its canonical form, otherwise the digest shape of the one declaration
-// the name resolves to from the root namespace.
+// the name resolves to from the host namespace.
 func argShape(m *Model, typename string) (string, error) {
 	if cPrimitive.MatchString(typename) {
 		if x, ok := cScalarAsXDR[typename]; ok {
@@ -329,7 +339,7 @@ func argShape(m *Model, typename string) (string, error) {
 	}
 	name := strings.TrimPrefix(typename, "generated::")
 	m.problems = nil
-	r, ok := m.resolveType(scope{}, name)
+	r, ok := m.resolveType(scope{ns: syscallHostNamespace}, name)
 	var s string
 	if ok {
 		s = m.digestDecl(r, nil)
@@ -342,10 +352,15 @@ func argShape(m *Model, typename string) (string, error) {
 
 // canonicalArgs canonicalizes a syscall's inputs (input true) or outputs.
 // primitive holds the base_names whose type mapping sets primitive_type; like
-// hogd, it is matched against the typename as written.
-func canonicalArgs(m *Model, args []syscallArg, input bool, primitive map[string]bool) ([]canonicalArg, error) {
+// hogd, it is matched against the typename as written. carried holds, by
+// argument name, what the payload list says a span argument carries.
+func canonicalArgs(m *Model, args []syscallArg, input bool, primitive map[string]bool, carried map[string]payload) ([]canonicalArg, error) {
 	out := []canonicalArg{}
 	for _, a := range args {
+		if !a.SpanArgument && a.Typename == "" {
+			// hogd's generator needs a typename for every non-span argument.
+			return nil, fmt.Errorf("argument %q is not a span and has no typename", a.Name)
+		}
 		mode := passByReference
 		switch {
 		case a.SpanArgument:
@@ -361,12 +376,23 @@ func canonicalArgs(m *Model, args []syscallArg, input bool, primitive map[string
 				return nil, err
 			}
 		}
+		if p, ok := carried[a.Name]; ok {
+			if !a.SpanArgument {
+				return nil, fmt.Errorf("%s: argument %q is listed as carrying a type but is not a span", payloadsFile, a.Name)
+			}
+			m.problems = nil
+			c := m.carrying(p, nil)
+			if err := m.takeProblems(); err != nil {
+				return nil, fmt.Errorf("argument %q carries %s: %w", a.Name, p.inner.key, err)
+			}
+			shape += c
+		}
 		out = append(out, canonicalArg{Shape: shape, SpanArgument: a.SpanArgument, Optional: a.Optional, Mode: mode})
 	}
 	return out, nil
 }
 
-func syscallsDigest(m *Model, src []byte) (string, error) {
+func syscallsDigest(m *Model, src []byte, spans map[spanKey]payload) (string, error) {
 	var spec syscallYAML
 	dec := yaml.NewDecoder(bytes.NewReader(src))
 	dec.KnownFields(true)
@@ -386,9 +412,9 @@ func syscallsDigest(m *Model, src []byte) (string, error) {
 		if !ok {
 			return "", fmt.Errorf("%s has no case %s, which the syscall digest needs", syscallErrorEnum, ie.name)
 		}
-		v, ok := m.constInt(enum.Namespace, raw)
-		if !ok {
-			return "", fmt.Errorf("%s.%s = %q does not evaluate to an integer", syscallErrorEnum, ie.name, raw)
+		v, err := m.digestIntChecked(enum.Namespace, raw)
+		if err != nil {
+			return "", fmt.Errorf("%s.%s: %w", syscallErrorEnum, ie.name, err)
 		}
 		ie.set(&c.ImplicitErrors, v)
 	}
@@ -414,17 +440,45 @@ func syscallsDigest(m *Model, src []byte) (string, error) {
 		return !a.PrimitiveType && b.PrimitiveType
 	})
 
+	// Span entries name a syscall and argument by name; each must name
+	// exactly one argument of exactly one syscall.
+	carried := map[string]map[string]payload{}
+	for k, p := range spans {
+		if carried[k.syscall] == nil {
+			carried[k.syscall] = map[string]payload{}
+		}
+		carried[k.syscall][k.arg] = p
+	}
+	named := map[string]int{}
+	for _, s := range spec.Syscalls {
+		named[s.Name]++
+	}
+	for _, k := range sortedSpanKeys(spans) {
+		if named[k.syscall] != 1 {
+			return "", fmt.Errorf("%s: span %s.%s: %d syscalls are named %q, want 1", payloadsFile, k.syscall, k.arg, named[k.syscall], k.syscall)
+		}
+	}
+
 	seen := map[int]bool{}
 	for _, s := range spec.Syscalls {
 		if seen[s.Number] {
 			return "", fmt.Errorf("syscalls.yaml: duplicate syscall number %d", s.Number)
 		}
 		seen[s.Number] = true
-		ins, err := canonicalArgs(m, s.Inputs, true, primitive)
+		args := map[string]int{}
+		for _, a := range append(append([]syscallArg{}, s.Inputs...), s.Outputs...) {
+			args[a.Name]++
+		}
+		for _, arg := range sortedKeys(carried[s.Name]) {
+			if args[arg] != 1 {
+				return "", fmt.Errorf("%s: span %s.%s: syscall %s has %d arguments named %q, want 1", payloadsFile, s.Name, arg, s.Name, args[arg], arg)
+			}
+		}
+		ins, err := canonicalArgs(m, s.Inputs, true, primitive, carried[s.Name])
 		if err != nil {
 			return "", fmt.Errorf("syscall %d: %w", s.Number, err)
 		}
-		outs, err := canonicalArgs(m, s.Outputs, false, primitive)
+		outs, err := canonicalArgs(m, s.Outputs, false, primitive, carried[s.Name])
 		if err != nil {
 			return "", fmt.Errorf("syscall %d: %w", s.Number, err)
 		}
@@ -437,9 +491,9 @@ func syscallsDigest(m *Model, src []byte) (string, error) {
 			if !ok {
 				return "", fmt.Errorf("syscalls.yaml: error code %s is not a case of %s", e.Code, syscallErrorEnum)
 			}
-			v, ok := m.constInt(enum.Namespace, raw)
-			if !ok {
-				return "", fmt.Errorf("%s.%s = %q does not evaluate to an integer", syscallErrorEnum, e.Code, raw)
+			v, err := m.digestIntChecked(enum.Namespace, raw)
+			if err != nil {
+				return "", fmt.Errorf("%s.%s: %w", syscallErrorEnum, e.Code, err)
 			}
 			cs.Errors = append(cs.Errors, v)
 		}
@@ -475,7 +529,11 @@ func generateDigests(repo string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	d, err := ComputeDigests(m, src)
+	payloads, err := os.ReadFile(filepath.Join(repo, payloadsFile))
+	if err != nil {
+		return nil, err
+	}
+	d, err := ComputeDigests(m, src, payloads)
 	if err != nil {
 		return nil, err
 	}

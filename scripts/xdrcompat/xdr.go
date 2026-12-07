@@ -112,6 +112,11 @@ type Model struct {
 
 	// problems collects digest-mode failures; see problem.
 	problems []string
+
+	// carriers holds, per struct, union or typedef, the opaque fields whose
+	// bytes are XDR of a declared type (opaque-payloads.txt). Digest mode
+	// only; nil when no payload list was loaded.
+	carriers map[declRef]map[string]payload
 }
 
 func newModel() *Model {
@@ -912,6 +917,138 @@ func (m *Model) resolveType(sc scope, name string) (declRef, bool) {
 	return declRef{}, false
 }
 
+// maxXDRBound is the largest XDR length, and the bound an omitted `<>` means.
+const maxXDRBound = 0xffffffff
+
+// enclosing returns the namespace that encloses ns, and false at the root.
+func enclosing(ns string) (string, bool) {
+	if ns == "" {
+		return "", false
+	}
+	if i := strings.LastIndex(ns, "."); i >= 0 {
+		return ns[:i], true
+	}
+	return "", true
+}
+
+// isLiteral reports whether v is written as a number rather than a name.
+func isLiteral(v string) bool {
+	return v != "" && (v[0] == '-' || (v[0] >= '0' && v[0] <= '9'))
+}
+
+// digestConst finds the constant a name written in namespace ns denotes, as
+// resolveType does for a type: the writer's namespace, then each enclosing
+// namespace out to the root; failing those, the one constant of that name in
+// another namespace. found is false when no constant has the name, which
+// leaves it to the caller (it may be an enum case). Two candidates elsewhere
+// are a problem, reported with ok false.
+func (m *Model) digestConst(ns, name string) (c *Constant, found, ok bool) {
+	for n, more := ns, true; more; n, more = enclosing(n) {
+		if c := m.Constants[qualify(n, name)]; c != nil {
+			return c, true, true
+		}
+	}
+	var cs []*Constant
+	for _, k := range sortedKeys(m.Constants) {
+		if strings.HasSuffix(k, "."+name) {
+			cs = append(cs, m.Constants[k])
+		}
+	}
+	switch len(cs) {
+	case 0:
+		return nil, false, true
+	case 1:
+		return cs[0], true, true
+	}
+	m.problem("constant %q is ambiguous where it is referenced (namespace %q)", name, ns)
+	return nil, true, false
+}
+
+// digestTerminal follows a value written in namespace ns through constant
+// aliases to the literal or non-constant name it ends at. Each hop is
+// resolved in the namespace of the constant that wrote it. ok is false on an
+// ambiguous name or a cycle, both recorded as problems.
+func (m *Model) digestTerminal(ns, v string) (string, bool) {
+	seen := map[*Constant]bool{}
+	for !isLiteral(v) {
+		c, found, ok := m.digestConst(ns, v)
+		if !ok {
+			return v, false
+		}
+		if !found {
+			return v, true
+		}
+		if seen[c] {
+			m.problem("constant %q is defined in terms of itself", qualify(c.Namespace, c.Name))
+			return v, false
+		}
+		seen[c] = true
+		v, ns = c.Value, c.Namespace
+	}
+	return v, true
+}
+
+// digestInt evaluates a constant name or integer literal written in namespace
+// ns, following aliases where they are declared.
+func (m *Model) digestInt(ns, v string) (int64, bool) {
+	term, ok := m.digestTerminal(ns, v)
+	if !ok {
+		return 0, false
+	}
+	return parseXDRInt(term)
+}
+
+// parseXDRInt reads an XDR integer literal: an optional `-`, then `0x` hex,
+// a leading `0` octal, or decimal, with `'` as a digit separator between
+// digits. Other prefixes (0b, 0o) and `_` are not XDR and fail.
+func parseXDRInt(s string) (int64, bool) {
+	neg := strings.HasPrefix(s, "-")
+	if neg {
+		s = s[1:]
+	}
+	if s == "" || strings.HasPrefix(s, "'") || strings.HasSuffix(s, "'") || strings.Contains(s, "''") {
+		return 0, false
+	}
+	s = strings.ReplaceAll(s, "'", "")
+	base := 10
+	switch {
+	case len(s) > 2 && (s[:2] == "0x" || s[:2] == "0X"):
+		s, base = s[2:], 16
+	case len(s) > 1 && s[0] == '0':
+		s, base = s[1:], 8
+	}
+	// With an explicit base, ParseUint accepts digits only: no sign, prefix
+	// or `_`.
+	u, err := strconv.ParseUint(s, base, 64)
+	if err != nil {
+		return 0, false
+	}
+	if neg {
+		if u > 1<<63 {
+			return 0, false
+		}
+		return -int64(u), true
+	}
+	if u > 1<<63-1 {
+		return 0, false
+	}
+	return int64(u), true
+}
+
+// digestIntChecked is digestInt for a caller outside a shape computation: it
+// returns the problems as an error.
+func (m *Model) digestIntChecked(ns, v string) (int64, error) {
+	m.problems = nil
+	n, ok := m.digestInt(ns, v)
+	if err := m.takeProblems(); err != nil {
+		return 0, err
+	}
+	if !ok {
+		return 0, fmt.Errorf("%q does not evaluate to an integer", v)
+	}
+	return n, nil
+}
+
 // canonicalScalar gives equivalent spellings of one built-in type one form.
 func canonicalScalar(b string) string {
 	if b == "unsigned" {
@@ -938,11 +1075,19 @@ func (m *Model) digestType(t TypeSpec, sc scope, stack []frame) string {
 	if t.Suffix != "" {
 		kind, bound := suffixParts(t.Suffix)
 		if bound != "" {
-			n, ok := m.constInt(sc.ns, bound)
-			if !ok {
+			n, ok := m.digestInt(sc.ns, bound)
+			switch {
+			case !ok:
 				m.problem("bound %q does not evaluate to an integer", bound)
+			case n < 0 || n > maxXDRBound:
+				m.problem("bound %q is %d, outside 0..%d", bound, n, int64(maxXDRBound))
 			}
 			bound = strconv.FormatInt(n, 10)
+			// An omitted variable bound is the maximum, so `<>` and
+			// `<0xffffffff>` admit the same lengths with the same bytes.
+			if kind == "<" && n == maxXDRBound {
+				bound = ""
+			}
 		}
 		if kind == "[" {
 			b = "fixed[" + bound + "](" + b + ")"
@@ -954,21 +1099,49 @@ func (m *Model) digestType(t TypeSpec, sc scope, stack []frame) string {
 }
 
 func (m *Model) digestDecl(r declRef, stack []frame) string {
+	return m.digestDeclCarrying(r, stack, nil)
+}
+
+// digestDeclCarrying is digestDecl for a struct or union reached through a
+// typedef whose payload entries (via) say what some of its opaque fields
+// carry. The struct's or union's own entries apply as well; loadPayloads
+// rejects a field listed both ways.
+func (m *Model) digestDeclCarrying(r declRef, stack []frame, via map[string]payload) string {
 	f := frame{r, r.kind != kindTypedef}
 	if s, done := m.digestBackReference(f, stack); done {
 		return s
 	}
 	n := append(append([]frame(nil), stack...), f)
 	sc := m.declScope(r)
+	carry := m.carriers[r]
+	if len(via) > 0 {
+		merged := map[string]payload{}
+		for k, v := range carry {
+			merged[k] = v
+		}
+		for k, v := range via {
+			merged[k] = v
+		}
+		carry = merged
+	}
 	switch r.kind {
 	case kindTypedef:
-		return m.digestType(m.Typedefs[r.key].Type, sc, n)
+		t := m.Typedefs[r.key].Type
+		if len(carry) > 0 {
+			// loadPayloads admitted this typedef only as a plain name for a
+			// struct or union, so its shape is that declaration's.
+			if target, ok := m.resolveType(sc, t.Base); ok {
+				return m.digestDeclCarrying(target, n, carry)
+			}
+			return ""
+		}
+		return m.digestType(t, sc, n)
 	case kindStruct:
-		return m.digestStruct(m.Structs[r.key], sc, n)
+		return m.digestStruct(m.Structs[r.key], sc, n, carry)
 	case kindEnum:
 		return m.shapeEnum(m.Enums[r.key])
 	default:
-		return m.digestUnion(m.Unions[r.key], sc, n)
+		return m.digestUnion(m.Unions[r.key], sc, n, carry)
 	}
 }
 
@@ -983,10 +1156,11 @@ func (m *Model) digestInline(d any, sc scope, stack []frame) string {
 			return s
 		}
 		n := append(append([]frame(nil), stack...), f)
+		// An anonymous body has no name to list in the payload list.
 		if s, ok := d.(*Struct); ok {
-			return m.digestStruct(s, sc, n)
+			return m.digestStruct(s, sc, n, nil)
 		}
-		return m.digestUnion(d.(*Union), sc, n)
+		return m.digestUnion(d.(*Union), sc, n, nil)
 	case *Enum:
 		return m.shapeEnum(inlineEnum(d, sc))
 	}
@@ -1002,12 +1176,25 @@ func inlineEnum(e *Enum, sc scope) *Enum {
 	return &c
 }
 
-func (m *Model) digestStruct(d *Struct, sc scope, stack []frame) string {
+// digestStruct renders a struct. carry lists the fields whose opaque bytes are
+// XDR of a declared type; each such field's shape is followed by
+// carrying(one|many,<shape of that type>).
+func (m *Model) digestStruct(d *Struct, sc scope, stack []frame, carry map[string]payload) string {
 	p := make([]string, len(d.Fields))
 	for i, f := range d.Fields {
-		p[i] = m.digestType(f.Type, sc, stack)
+		p[i] = m.digestField(f, sc, stack, carry)
 	}
 	return "struct(" + strings.Join(p, ",") + ")"
+}
+
+// digestField is the shape of a struct field or union arm, with what its
+// bytes carry when the payload list says.
+func (m *Model) digestField(f Field, sc scope, stack []frame, carry map[string]payload) string {
+	s := m.digestType(f.Type, sc, stack)
+	if p, ok := carry[f.Name]; ok && f.Name != "" {
+		s += m.carrying(p, stack)
+	}
+	return s
 }
 func (m *Model) shapeEnum(d *Enum) string {
 	return "enum(" + strings.Join(m.enumValues(d), ",") + ")"
@@ -1056,8 +1243,8 @@ func (m *Model) enumValues(e *Enum) []string {
 	}
 	vs := make([]val, 0, len(e.Cases))
 	for _, raw := range e.Cases {
-		n, ok := m.constInt(e.Namespace, raw)
-		s := m.constValue(e.Namespace, raw)
+		n, ok := m.digestInt(e.Namespace, raw)
+		s := raw
 		if ok {
 			s = strconv.FormatInt(n, 10)
 		} else {
@@ -1086,7 +1273,7 @@ func (m *Model) enumValues(e *Enum) []string {
 // `case A: case B: void;` and separate `case A: void; case B: void;` arms,
 // which encode identically, have one shape. Pairs sort by label value, with
 // default last; a label value that appears twice is a digest problem.
-func (m *Model) digestUnion(u *Union, sc scope, stack []frame) string {
+func (m *Model) digestUnion(u *Union, sc scope, stack []frame, carry map[string]payload) string {
 	type pair struct {
 		n       int64
 		payload string
@@ -1095,7 +1282,7 @@ func (m *Model) digestUnion(u *Union, sc scope, stack []frame) string {
 	var ps []pair
 	seen := map[int64]bool{}
 	for _, a := range u.Arms {
-		payload := m.digestType(a.Field.Type, sc, stack)
+		payload := m.digestField(a.Field, sc, stack, carry)
 		for _, x := range a.Labels {
 			n, ok := m.digestLabel(x, sc, enum, isBool)
 			if !ok {
@@ -1114,7 +1301,7 @@ func (m *Model) digestUnion(u *Union, sc scope, stack []frame) string {
 		p = append(p, strconv.FormatInt(x.n, 10)+"=>"+x.payload)
 	}
 	if u.Default != nil {
-		p = append(p, "default=>"+m.digestType(u.Default.Type, sc, stack))
+		p = append(p, "default=>"+m.digestField(*u.Default, sc, stack, carry))
 	}
 	return "union(" + m.digestType(u.Discriminant.Type, sc, stack) + ";" + strings.Join(p, ",") + ")"
 }
@@ -1125,27 +1312,31 @@ func (m *Model) digestUnion(u *Union, sc scope, stack []frame) string {
 // constant or literal integer.
 func (m *Model) digestLabel(raw string, sc scope, enum *Enum, isBool bool) (int64, bool) {
 	if isBool {
-		switch m.constValue(sc.ns, raw) {
-		case "TRUE":
-			return 1, true
-		case "FALSE":
-			return 0, true
+		if term, ok := m.digestTerminal(sc.ns, raw); ok {
+			switch term {
+			case "TRUE":
+				return 1, true
+			case "FALSE":
+				return 0, true
+			}
 		}
 	}
 	if enum != nil {
 		v, present := enum.Cases[raw]
 		if !present {
-			v, present = enum.Cases[m.constValue(sc.ns, raw)]
+			if term, ok := m.digestTerminal(sc.ns, raw); ok {
+				v, present = enum.Cases[term]
+			}
 		}
 		if present {
-			n, ok := m.constInt(enum.Namespace, v)
+			n, ok := m.digestInt(enum.Namespace, v)
 			if !ok {
 				m.problem("union label %q does not evaluate to an integer", raw)
 			}
 			return n, ok
 		}
 	}
-	n, ok := m.constInt(sc.ns, raw)
+	n, ok := m.digestInt(sc.ns, raw)
 	if !ok {
 		if enum != nil {
 			m.problem("union label %q is not a case of its discriminant enum", raw)
@@ -1159,9 +1350,11 @@ func (m *Model) digestLabel(raw string, sc scope, enum *Enum, isBool bool) (int6
 // discriminantBase follows a union's discriminant through typedefs of plain
 // (non-array, non-optional) types and reports the enum it ends at, named or
 // inline, or whether it ends at bool, so labels are read the same way through
-// any alias.
+// any alias. A typedef cycle stops at the first typedef seen twice; a finite
+// chain of any length is followed to its end.
 func (m *Model) discriminantBase(t TypeSpec, sc scope) (*Enum, bool) {
-	for depth := 0; depth < 32; depth++ {
+	seen := map[declRef]bool{}
+	for {
 		if t.Pointer || t.Suffix != "" {
 			return nil, false
 		}
@@ -1178,9 +1371,11 @@ func (m *Model) discriminantBase(t TypeSpec, sc scope) (*Enum, bool) {
 			return nil, false
 		}
 		r, ok := m.resolveType(sc, t.Base)
-		if !ok {
+		if !ok || seen[r] {
+			// A cycle is reported by digestType as a typedef-only cycle.
 			return nil, false
 		}
+		seen[r] = true
 		switch r.kind {
 		case kindEnum:
 			return m.Enums[r.key], false
@@ -1190,7 +1385,6 @@ func (m *Model) discriminantBase(t TypeSpec, sc scope) (*Enum, bool) {
 			return nil, false
 		}
 	}
-	return nil, false
 }
 
 // procShape is the digest-mode canonical form of a procedure's argument and

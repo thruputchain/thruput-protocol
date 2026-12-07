@@ -1,0 +1,7 @@
+# Opaque fields and syscall spans whose bytes are XDR of a declared type.
+#   field <Owner>.<field> <InnerType> one|many
+#   span <Syscall>.<argument> <InnerType> one|many
+field hogd.TxBatch.xdr hogd.Transaction many
+field hogd.ItemBatch.xdr hogd.SpecItem many
+field hogd.Fetched.blob hogd.SpecItem one
+span mint.token hogd.SpecItem one

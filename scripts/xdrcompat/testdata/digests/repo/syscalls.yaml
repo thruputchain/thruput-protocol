@@ -46,3 +46,11 @@ syscalls:
       - name: n
         typename: "uint32_t"
         optional: true
+  - name: mint
+    number: 5
+    since_minor: 0
+    description: "Mints a token."
+    inputs:
+      - name: token
+        span_argument: true
+    errors:
