@@ -4,6 +4,7 @@
 %#include "parallel.hh"
 %#include "rpc_types.hh"
 %#include "sched_coord.hh"
+%#include "shape_intro.hh"
 %#include "transaction.hh"
 %#include "types.hh"
 
@@ -72,6 +73,10 @@ program SchedGateway
 
     // Returns one pending or recent outcome per input hash (same order).
     SchedulerTransactionOutcomeBatch schedgateway_lookup_transaction_outcomes(TransactionHashBatch) = 5;
+
+    // Introduce the shape digests of the procedures the caller will use.
+    // Accepted, or the list of procedures whose digests differ.
+    ShapeIntroResult schedgateway_intro_shapes(ProcedureShapeList) = 6;
   } = 1;
 }
 = 0x7ee7aaaa;

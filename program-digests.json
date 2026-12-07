@@ -306,6 +306,14 @@
       "digest": "69a7f7894d756388c9e1fb740762004b3bfe5e184756e344196c5489d1d4711b"
     },
     {
+      "program": 1126279850,
+      "version": 1,
+      "procedure": 7,
+      "programName": "IndexerBlockExplorer",
+      "name": "indexer_block_explorer_intro_shapes",
+      "digest": "8ce8025403be64e4a84c5e8607574915bf4c1d3e270f7c355c1ff9fd77e57819"
+    },
+    {
       "program": 1126279852,
       "version": 1,
       "procedure": 10,
@@ -370,6 +378,14 @@
       "digest": "29505e449e7d6d8f1abed629dda3801bf7f61cc2973f043bbee84be595a15eb9"
     },
     {
+      "program": 1145194327,
+      "version": 1,
+      "procedure": 4,
+      "programName": "DbGateway",
+      "name": "dbgateway_intro_shapes",
+      "digest": "8ce8025403be64e4a84c5e8607574915bf4c1d3e270f7c355c1ff9fd77e57819"
+    },
+    {
       "program": 1447515993,
       "version": 1,
       "procedure": 0,
@@ -392,6 +408,14 @@
       "programName": "ViewGateway",
       "name": "viewgateway_view_batch",
       "digest": "80f8f73ccf9a739db60ad383a87cf0ab063623a05d3a1a2ae92729642dd6722b"
+    },
+    {
+      "program": 1447515993,
+      "version": 1,
+      "procedure": 3,
+      "programName": "ViewGateway",
+      "name": "viewgateway_intro_shapes",
+      "digest": "8ce8025403be64e4a84c5e8607574915bf4c1d3e270f7c355c1ff9fd77e57819"
     },
     {
       "program": 1986466065,
@@ -656,6 +680,14 @@
       "programName": "SchedGateway",
       "name": "schedgateway_lookup_transaction_outcomes",
       "digest": "b89a225de051ac3866540e15bb9cbc05217b8d777fb58fc14f9bb8349ed78fe3"
+    },
+    {
+      "program": 2129111722,
+      "version": 1,
+      "procedure": 6,
+      "programName": "SchedGateway",
+      "name": "schedgateway_intro_shapes",
+      "digest": "8ce8025403be64e4a84c5e8607574915bf4c1d3e270f7c355c1ff9fd77e57819"
     },
     {
       "program": 2290646759,
