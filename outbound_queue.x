@@ -17,7 +17,8 @@ const kMaxOutboundMessagesPerTransaction = 64; // #[rust(const=u32)]
 typedef opaque OutboundMessagePayload<kMaxOutboundMessageLen>; // #[rust(newtype)]
 
 /// One outbound message, stored in the block's merkle-patricia trie of
-/// outbound messages, the same trie construction as the events:
+/// outbound messages. This is the plain trie, not the prefix trie the events
+/// use:
 ///
 /// - key: the leading `sender`, `tx_hash` and `sequence_number` of
 ///   XDR(OutboundMessage);
