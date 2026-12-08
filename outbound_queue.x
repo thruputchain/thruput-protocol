@@ -11,16 +11,13 @@ namespace hogd {
 /// Max payload bytes of one outbound message.
 const kMaxOutboundMessageLen = 256; // #[rust(const=u32)]
 
-/// Max outbound messages one transaction may insert.
-const kMaxOutboundMessagesPerTransaction = 64; // #[rust(const=u32)]
-
 typedef opaque OutboundMessagePayload<kMaxOutboundMessageLen>; // #[rust(newtype)]
 
 /// One outbound message, stored in the block's merkle-patricia trie of
 /// outbound messages. This is the plain trie, not the prefix trie the events
 /// use:
 ///
-/// - key: the leading `sender`, `tx_hash` and `sequence_number` of
+/// - key: the leading `sender`, `tx_hash` and `nonce` of
 ///   XDR(OutboundMessage);
 /// - value: the remainder, XDR of `payload`.
 struct OutboundMessage {
@@ -29,7 +26,7 @@ struct OutboundMessage {
   /// The transaction that inserted it.
   TransactionHash tx_hash;
   /// Its position among that transaction's inserts that commit, from 0.
-  unsigned int sequence_number;
+  unsigned int nonce;
   OutboundMessagePayload payload;
 };
 
