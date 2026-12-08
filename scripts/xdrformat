@@ -1,35 +1,49 @@
 #!/bin/bash
+# Reindents every tracked .x file with thruput-xdr-fmt. With --check, changes
+# nothing, names each file that is not formatted, and fails if there are any.
 set -euo pipefail
 
-# Resolve the directory this script lives in (handles symlinks).
-SCRIPT_PATH="$(readlink -f -- "$0")"
-DIR="$(dirname -- "$SCRIPT_PATH")"
-CHECK="OFF"
+# The version to format with: that of the thruput-xdr-codegen crate, which
+# has the formatter, that --install installs. CI installs it that way.
+VERSION=0.19.0
+# Set XDR_FMT to use a formatter that is not on PATH.
+FMT="${XDR_FMT:-thruput-xdr-fmt}"
+CHECK=""
 
 usage() {
-  echo "Usage: $0 [--check] [--help]"
-  echo "  --check   Check formatting instead of applying changes"
-  echo "  --help    Show this help message"
+  echo "Usage: $0 [--check | --install] [--help]"
+  echo "  --check     Check formatting instead of applying changes"
+  echo "  --install   Install version $VERSION of the formatter, with cargo"
+  echo "  --help      Show this help message"
   exit 2
 }
 
 for arg in "$@"; do
-  shift
   case "${arg}" in
   '--help' | '-h') usage ;;
-  '--check' | '-c') CHECK="ON" ;;
+  '--check' | '-c') CHECK="--check" ;;
+  '--install') exec cargo install --locked --version "$VERSION" thruput-xdr-codegen ;;
   *) usage ;;
   esac
 done
 
-x_files=($(git ls-files "*.x"))
+if ! FMT="$(command -v "$FMT")"; then
+  echo "$0: ${XDR_FMT:-thruput-xdr-fmt} not found; $0 --install installs it" >&2
+  exit 1
+fi
+# Absolute, because it runs from the repository root.
+case "$FMT" in
+/*) ;;
+*) FMT="$PWD/$FMT" ;;
+esac
 
-# If there are any .x files, run Emacs in batch mode with reindent.el.
-if (( ${#x_files[@]} > 0 )); then
-    echo "${x_files[@]}"
-    emacs -Q --batch -l "$DIR/reindent" -- "${x_files[@]}"
+# Another version may format differently, so CI may disagree with it.
+FOUND="$("$FMT" --version | awk '{print $2}')"
+if [ "$FOUND" != "$VERSION" ]; then
+  echo "$0: warning: formatting with version $FOUND, not $VERSION" >&2
 fi
 
-if [[ "$CHECK" == "ON" ]]; then
-    git diff --quiet
-fi
+# The repository root, wherever this is run from.
+cd "$(dirname -- "$0")/.."
+
+git ls-files -z '*.x' | xargs -0 "$FMT" $CHECK || exit 1

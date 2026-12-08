@@ -123,7 +123,7 @@ program DbSched
     DbSchedResult dbsched_abandon_snapshot(BlockID) = 8;
 
     DbSchedResult dbsched_load_genesis_configuration(GenesisConfiguration,
-						     ConsensusValue) = 9;
+                                                     ConsensusValue) = 9;
 
     DbTipResult dbsched_get_tip(void) = 10;
 

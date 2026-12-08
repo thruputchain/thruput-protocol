@@ -26,8 +26,9 @@ jobs:
       run: gcc --version
     - name: clang version check
       run: clang --version
-    - name: install emacs
-      run: sudo apt-get install emacs
+    - name: install thruput-xdr-fmt
+      # The .x formatter, at the version scripts/xdrformat names.
+      run: ./scripts/xdrformat --install
     - name: check format
       run: ./scripts/xdrformat -c
     - name: check XDR evolution rules

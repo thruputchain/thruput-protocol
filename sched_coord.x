@@ -64,7 +64,7 @@ case SchedulerValidationMissingTxs:
   // encoding, including bodies it holds under a different signing.
   SignedTransactionHash missing_signed_tx_hashes<>;
 
-// Error cases
+  // Error cases
 case SchedulerValidationDbFailed:
 case SchedulerValidationExecutorFailed:
 case SchedulerValidationInvalid:
