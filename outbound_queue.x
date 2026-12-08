@@ -7,20 +7,15 @@ namespace hogd {
 // Outbound messages: for consumers that verify this chain as a light client.
 // Not the event system (event.x).
 
-/// Max bytes of one outbound message.
-const kMaxOutboundMessageLen = 256; // #[rust(const=u32)]
-
-/// The bytes of one outbound message, as passed to OutboundQueueInsert.
-typedef opaque OutboundMessagePayload<kMaxOutboundMessageLen>; // #[rust(newtype)]
-
-/// The hash of one outbound message:
+/// The hash of one outbound message, the bytes passed to OutboundQueueInsert:
 ///
 /// ```text
-/// sha256(cxs(DomainSeparator("OutboundMessage")) || cxs(OutboundMessagePayload))
+/// sha256(cxs(DomainSeparator("OutboundMessage")) || message)
 /// ```
 ///
 /// The block commits only to this hash. Its preimage, the message, is in the
-/// transaction's events (see OutboundQueueInsert in syscalls.yaml).
+/// transaction's events (see OutboundQueueInsert in syscalls.yaml), which
+/// also bound its length.
 typedef SHA256Hash OutboundMessageHash; // #[rust(newtype)]
 
 /// One insert into the outbound queue, and one leaf of the block's tree of

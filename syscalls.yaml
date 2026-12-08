@@ -1133,8 +1133,8 @@ syscalls:
     errors:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >
-          The message is longer than kMaxOutboundMessageLen, the current
-          contract has already inserted
+          The message is longer than kMaxEventLength less 32 bytes (the
+          event's topic), the current contract has already inserted
           kConfigParamMaxOutboundQueueBlockEntries messages in this
           transaction, or the transaction has already emitted
           kMaxEventsPerTransaction events.
