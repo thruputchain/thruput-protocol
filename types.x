@@ -184,12 +184,7 @@ enum StorageKeyType {
   ///
   /// Stores a set of active [`Uniquifier`] objects
   /// to prevent transaction replay attacks.
-  ReplayCache = 4,
-
-  /// Outbound queue.
-  ///
-  /// Stores the address's [`OutboundQueueData`].
-  OutboundQueue = 5
+  ReplayCache = 4
 };
 
 /// Represents an arbitrary 32-byte key into contract storage.
@@ -208,8 +203,6 @@ case AuthData:
 case Metadata:
   void;
 case ReplayCache:
-  void;
-case OutboundQueue:
   void;
   // TODO: add other key types
 };

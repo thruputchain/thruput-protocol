@@ -278,8 +278,6 @@ case kConfigParamMaxSubtransactionOutputBytes:
   ///     recorded observations, which a proposer's batch does not carry, so
   ///     counting them would give the two different figures for the same
   ///     transaction. `kMaxConcurrentRcqReadsPerTx` bounds them instead.
-  ///   - `kDeltaTypeOutboundQueueInsert` adds, for each message, a fixed
-  ///     charge plus its payload's length in bytes.
   ///   - `kDeltaTypeAuthDataChange` adds a fixed charge for each entry in
   ///     `auth_data_change_signers`.
   ///
@@ -341,9 +339,10 @@ case kConfigParamMaxSyscallApiMinor:
   unsigned int max_syscall_api_minor;
 
 case kConfigParamMaxOutboundQueueBlockEntries:
-  /// Outbound messages one sender may insert in one block. A proposer leaves
-  /// out a transaction that would exceed it; a block over it is invalid.
-  /// 0 disables `OutboundQueueInsert`. 256 if not stated.
+  /// Outbound messages one sender may insert in one block. Enforced at
+  /// commit: a proposer leaves out a transaction that would exceed it, and a
+  /// block over it is invalid. `OutboundQueueInsert` fails once the
+  /// transaction alone is at the limit, so 0 disables it. 256 if not stated.
   unsigned int max_outbound_queue_block_entries;
 };
 

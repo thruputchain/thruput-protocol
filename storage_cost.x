@@ -26,7 +26,4 @@ struct StorageCostModelXdr {
 // cost of auth data:
 // base_data_item_cost + auth_per_key_cost * num_keys
 
-// Cost of an outbound queue:
-// base_data_item_cost
-
 } // namespace hogd
