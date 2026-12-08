@@ -71,8 +71,8 @@ program LoadgenInterface
     // unsigned hyper num_txs (the number of transactions to return)
     // BlockHeight expiry_height (the height at which the transactions will expire)
     LoadgenExtensionResult extend_experiment(LoadgenContextID,
-					     unsigned hyper,
-					     BlockHeight) = 1;
+                                             unsigned hyper,
+                                             BlockHeight) = 1;
   }
   = 1;
 }

@@ -38,6 +38,7 @@ count=$(sed -n 's/^\([0-9][0-9]*\) wire-compatibility violation.*/\1/p' "$report
 case $status in
     0) headline=':white_check_mark: No wire-compatibility violations.' ;;
     1) headline=":warning: ${count:-Some} wire-compatibility violation(s) found. This is **advisory** and does not block the merge." ;;
+    3) headline=':x: XDR evolution rules: a gated program changed incompatibly.' ;;
     *) headline=':x: `xdrcompat` could not run. This is an operational failure, not a finding.' ;;
 esac
 
@@ -48,7 +49,7 @@ esac
 render() {
     local limit=$1
     echo "$marker"
-    echo '### XDR evolution rules (advisory)'
+    echo '### XDR evolution rules'
     echo
     echo "$headline"
     echo
@@ -84,7 +85,7 @@ render "$max_body" >"$body"
 
 # A pull request comment is the only reporting path a reviewer sees without
 # leaving the pull request, so failing to post one is an operational failure
-# even though the findings themselves are advisory. GH_TOKEN is deliberately
+# even though advisory findings do not fail the job. GH_TOKEN is deliberately
 # left unset for runs that cannot write (fork pull requests), which skips the
 # comment rather than failing it.
 if [[ ${GITHUB_EVENT_NAME:-} == pull_request && -n ${PR_NUMBER:-} && -n ${GH_TOKEN:-} ]]; then
@@ -101,12 +102,13 @@ if [[ ${GITHUB_EVENT_NAME:-} == pull_request && -n ${PR_NUMBER:-} && -n ${GH_TOK
     fi
 
     if ! gh api --method "$method" "$endpoint" -F body=@"$body" >/dev/null; then
-        echo "::error title=xdrcompat::Could not $method the advisory report comment on PR #${PR_NUMBER}."
+        echo "::error title=xdrcompat::Could not $method the report comment on PR #${PR_NUMBER}."
         exit 2
     fi
 fi
 
-# Compatibility findings are advisory. Build/load/parse errors are not.
+# Findings are advisory unless they involve a gated file (exit 3). Build/load/
+# parse errors (exit 2) always fail.
 if [[ $status -eq 0 || $status -eq 1 ]]; then
     exit 0
 fi

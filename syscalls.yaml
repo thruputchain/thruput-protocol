@@ -23,7 +23,7 @@
 # scripts/syscallcompat.py checks a change to this file against these rules.
 syscall_api_version:
   major: 1
-  minor: 1
+  minor: 4
 # The number of u32 arguments to a syscall.
 # (The riscv32 syscall ABI passes each argument slot in a 32-bit register.
 # The native mock entrypoint in test_ffi keeps u64 slots so it can carry host
@@ -75,6 +75,10 @@ type_mappings:
     rust_name: "u32"
     primitive_type: true
   - base_name: "Topic"
+    rust_name: "[u8; 32]"
+  # An unsigned 256-bit integer: 32 bytes, least significant byte first, the
+  # order a 128-bit integer's 16 bytes have in contract memory.
+  - base_name: "U256Le"
     rust_name: "[u8; 32]"
   - base_name: "StorageDeltaFlagSet"
     rust_name: "StorageDeltaFlagSet"
@@ -1003,3 +1007,126 @@ syscalls:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >
           Invalid length, too many terms, noncanonical scalar or invalid point.
+  - name: "U256Sqrt"
+    read_only: true
+    inputs:
+      - name: "value"
+        typename: "U256Le"
+    outputs:
+      - name: "root"
+        typename: "uint128_t"
+    number: 40
+    since_minor: 2
+    description: >
+      Unsigned 256-bit integer square root. value is 32 bytes,
+      least significant byte first, as a 128-bit integer argument is 16.
+      Returns the largest root with root * root <= value, which always fits
+      128 bits.
+    errors:
+  - name: "U256MulDivRem"
+    read_only: true
+    inputs:
+      - name: "a"
+        typename: "U256Le"
+      - name: "b"
+        typename: "U256Le"
+      - name: "divisor"
+        typename: "U256Le"
+    outputs:
+      - name: "quotient_lo"
+        typename: "U256Le"
+      - name: "quotient_hi"
+        typename: "U256Le"
+      - name: "remainder"
+        typename: "U256Le"
+    number: 41
+    since_minor: 2
+    description: >
+      Unsigned 256-bit multiply-then-divide. Divides the exact
+      512-bit product a * b by divisor. Returns the quotient as its low and
+      high 256 bits, and the remainder, so that
+      a * b = (quotient_hi * 2^256 + quotient_lo) * divisor + remainder
+      with remainder < divisor. A nonzero quotient_hi means the quotient does
+      not fit 256 bits. Each value is 32 bytes, least significant byte first.
+      A zero divisor leaves the outputs untouched.
+    errors:
+      - code: kSyscallErrorCodeInvalidSyscallInput
+        description: >
+          The divisor is zero.
+  - name: "U128MulDivRem"
+    read_only: true
+    inputs:
+      - name: "a"
+        typename: "uint128_t"
+      - name: "b"
+        typename: "uint128_t"
+      - name: "divisor"
+        typename: "uint128_t"
+    outputs:
+      - name: "quotient_lo"
+        typename: "uint128_t"
+      - name: "quotient_hi"
+        typename: "uint128_t"
+      - name: "remainder"
+        typename: "uint128_t"
+    number: 42
+    since_minor: 2
+    description: >
+      Unsigned 128-bit multiply-then-divide: U256MulDivRem at
+      half the width. Divides the exact 256-bit product a * b by divisor.
+      Returns the quotient as its low and high 128 bits, and the remainder,
+      so that
+      a * b = (quotient_hi * 2^128 + quotient_lo) * divisor + remainder
+      with remainder < divisor. A zero divisor leaves the outputs untouched.
+    errors:
+      - code: kSyscallErrorCodeInvalidSyscallInput
+        description: >
+          The divisor is zero.
+  - name: "GetContractHash"
+    read_only: true
+    inputs:
+      - name: "address"
+        typename: "ContractAddress"
+        optional: true
+    outputs:
+      - name: "contract_hash"
+        typename: "SHA256Hash"
+    number: 43
+    since_minor: 3
+    description: >
+      Returns the hash of the contract deployed at the queried address,
+      in the view of the current transaction.  Like other storage reads,
+      a contract observes earlier writes within the transaction
+      (from non-reverted frames) but not writes from concurrent transactions.
+
+      Omitting the input argument is equivalent to passing the current
+      frame's address.
+
+      The returned hash is defined as SHA256(XDR(Contract)),
+      the SHA-256 hash of the XDR-encoded Contract.
+      This is the hash that DeployedContractHash records.
+    errors:
+      - code: kSyscallErrorCodeStorageKeyNotExist
+        description: >
+          Nothing is deployed at the address: its Metadata storage key, which
+          holds its DeployedContractHash, does not exist in the current
+          transaction's view. contract_hash is left untouched.
+  - name: "OutboundQueueInsert"
+    inputs:
+      - name: "message"
+        span_argument: true
+    outputs:
+    number: 44
+    since_minor: 4
+    experimental: true
+    description: >
+      Adds a message to the current contract's outbound queue, for
+      consumers that verify this chain as a light client. Not for events:
+      use LogEvent. Discarded if the frame aborts.
+    errors:
+      - code: kSyscallErrorCodeInvalidSyscallInput
+        description: >
+          The message is longer than kMaxOutboundMessageLen, or the current
+          contract has already inserted
+          kConfigParamMaxOutboundQueueBlockEntries messages in this
+          transaction.

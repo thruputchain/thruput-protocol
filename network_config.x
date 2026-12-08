@@ -27,7 +27,11 @@ enum ConfigParamID {
   kConfigParamMaxReturnBufferLen = 12,
   kConfigParamMaxTxGas = 13,
   kConfigParamMinRv32ArtifactVersion = 14,
-  kConfigParamMaxRv32ArtifactVersion = 15
+  kConfigParamMaxRv32ArtifactVersion = 15,
+  kConfigParamMaxSubtransactionOutputBytes = 16,
+  kConfigParamMinSyscallApiMinor = 17,
+  kConfigParamMaxSyscallApiMinor = 18,
+  kConfigParamMaxOutboundQueueBlockEntries = 19
 };
 
 /// One configuration parameter and the value in force for it.
@@ -246,14 +250,104 @@ case kConfigParamMinRv32ArtifactVersion:
 case kConfigParamMaxRv32ArtifactVersion:
   /// Highest RV32 artifact format version admitted as an attached contract,
   /// checked with `kConfigParamMinRv32ArtifactVersion` and inclusive like it.
-  /// 6 is the value in force for a configuration that does not state one,
-  /// which is the newest format admitted before this parameter.
+  /// The value in force for a configuration that does not state one is the
+  /// newest format the node's build reads.
   ///
   /// This is what activates a format: a node whose build reads a newer
   /// format still refuses it until the chain's configuration admits it, so
   /// nodes on different builds agree on which contracts attach. The node
   /// rejects a genesis above the newest format its build reads.
   unsigned int max_rv32_artifact_version;
+
+case kConfigParamMaxSubtransactionOutputBytes:
+  /// Storage output one subtransaction may carry to storage, summed over its
+  /// [`FlaggedStorageDelta`]s. A transaction writes one subtransaction at its
+  /// root commit, holding everything the transaction writes (including the
+  /// replay-cache and deployment records the executor adds), and in a
+  /// proposal one more for each successful `TryInvoke` frame's lock probe,
+  /// holding that frame's writes.
+  ///
+  /// Storage output counts the values a delta carries, not any encoding of
+  /// it, so a node computes the same figure however its storage link frames
+  /// deltas. Each delta has a fixed charge, which covers its storage key, its
+  /// flags and every fixed-size value its arm carries. On top of that:
+  ///
+  ///   - `kDeltaTypeBytestringSet` adds the bytestring's length in bytes.
+  ///   - `kDeltaTypeRetrocausalQueue` adds, for each entry in
+  ///     `insert.added_entries` and in `consume.current_block_consumed`, a
+  ///     fixed charge plus the entry's length in bytes.
+  ///     `observed_concurrent_entries` are not counted, and neither is a delta
+  ///     a validator adds only to carry them, for a queue the transaction did
+  ///     not otherwise modify: a validator rebuilds both from the proposal's
+  ///     recorded observations, which a proposer's batch does not carry, so
+  ///     counting them would give the two different figures for the same
+  ///     transaction. `kMaxConcurrentRcqReadsPerTx` bounds them instead.
+  ///   - `kDeltaTypeAuthDataChange` adds a fixed charge for each entry in
+  ///     `auth_data_change_signers`.
+  ///
+  /// The node defines the fixed charges and the value in force for a
+  /// configuration that does not state this parameter.
+  ///
+  /// A root commit over the limit fails the transaction deterministically,
+  /// as a fault in the root frame does: it is included, its body's effects
+  /// are discarded, and its replay-cache record still commits. A `TryInvoke`
+  /// lock probe over the limit fails that frame as a lock conflict does.
+  ///
+  /// A chain must keep the limit low enough that its nodes can send the
+  /// largest subtransaction it admits, together with a validator's rebuilt
+  /// observations, to storage in one message; hogd rejects a genesis that
+  /// does not.
+  unsigned int max_subtransaction_output_bytes;
+
+case kConfigParamMinSyscallApiMinor:
+  /// Lowest syscall API minor version an RV32 artifact may declare and be
+  /// admitted as an attached contract. `syscalls.yaml` defines the syscall
+  /// API version and its compatibility rules; an artifact in format 7 or
+  /// later declares the version its guest was built against. 0 is the value
+  /// in force for a configuration that does not state one, which admits every
+  /// minor up to the maximum.
+  ///
+  /// Only the minor is configurable. The major is fixed by what a node
+  /// implements: an artifact declaring another major does not attach under
+  /// any configuration.
+  ///
+  /// A guest built against an older minor calls a subset of what a newer one
+  /// provides, so nothing in the API requires a floor. A chain raises this to
+  /// stop admitting contracts built against a syscall API it considers too
+  /// old.
+  ///
+  /// Checked where a contract is attached, like
+  /// `kConfigParamMinRv32ArtifactVersion`, not where a deployed one is
+  /// instantiated: raising it leaves contracts already deployed runnable. It
+  /// does not apply to an artifact in format 5 or 6, which declares no minor;
+  /// `kConfigParamMinRv32ArtifactVersion` is what stops those attaching.
+  ///
+  /// The node rejects a genesis whose minimum exceeds
+  /// `kConfigParamMaxSyscallApiMinor`.
+  unsigned int min_syscall_api_minor;
+
+case kConfigParamMaxSyscallApiMinor:
+  /// Highest syscall API minor version an RV32 artifact may declare and be
+  /// admitted as an attached contract, checked with
+  /// `kConfigParamMinSyscallApiMinor` and inclusive like it. The value in
+  /// force for a configuration that does not state one is the newest minor
+  /// the node's build implements.
+  ///
+  /// This is what activates the syscalls a minor adds: a guest built against
+  /// minor n may call anything introduced up to n, and a node whose build
+  /// implements a newer minor still refuses an artifact declaring it until
+  /// the chain's configuration admits it, so nodes on different builds agree
+  /// on which contracts attach. A chain that relies on that MUST state this
+  /// parameter. The node rejects a genesis above the newest minor its build
+  /// implements.
+  unsigned int max_syscall_api_minor;
+
+case kConfigParamMaxOutboundQueueBlockEntries:
+  /// Outbound messages one sender may insert in one block. Enforced at
+  /// commit: a proposer leaves out a transaction that would exceed it, and a
+  /// block over it is invalid. `OutboundQueueInsert` fails once the
+  /// transaction alone is at the limit, so 0 disables it. 256 if not stated.
+  unsigned int max_outbound_queue_block_entries;
 };
 
 /// The parameters a chain states, as a list rather than fixed fields. A new

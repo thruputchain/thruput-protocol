@@ -71,12 +71,12 @@ struct ContractVectorType {
   unsigned int max_len;
 };
 
-// ---------------------------------------------------------------------------
-// SignedTokenPreimage (Rust: SignedTokenPreimage)
-// ---------------------------------------------------------------------------
-
-struct ContractSignedTokenPreimage {
-  ContractType *preimage_type; // #[rust(box_ptr)], #[cpp(box)]
+/// A reference to a user-defined type in the spec's `type_defs`, with one
+/// type argument for each of the definition's `type_params`, in the same
+/// order. `args` is empty for a type that is not generic.
+struct ContractNamedType {
+  ContractSpecId name;
+  ContractType args<>;
 };
 
 enum ContractTypeKind {
@@ -97,13 +97,34 @@ enum ContractTypeKind {
   Named = 14,
   U8 = 15,
   Array = 16,
+  // An auth token. Its payload type is one type, `AnyOf` (one of several
+  // types), or `Opaque` (not known).
   SignedToken = 17,
   // Contract values are exactly 32 bytes, most-significant byte first.
   // Event topics use the same bytes directly, without hashing.
   U256 = 18,
   // Contract values are exactly 32 bytes, most-significant byte first, in
   // two's-complement representation. Event topics use the same bytes directly.
-  I256 = 19
+  I256 = 19,
+  // A value of the inner type, carried on the wire as its encoding inside
+  // `Bytes`. The bytes hold exactly one value of the inner type and nothing
+  // after it. A caller that does not know the inner type can still pass the
+  // value on. The inner type reaches no `SignedToken`: a token's handle is
+  // not part of its encoding.
+  Encoded = 20,
+  // A type that the spec does not know. It has no value encoding, so after
+  // type arguments are substituted it appears only as the inner type of
+  // `Encoded` or as an auth token's payload type, which are bytes on the wire.
+  Opaque = 21,
+  // One of two or more types. It has no value encoding, so after type
+  // arguments are substituted it appears only as an auth token's payload
+  // type. No member is listed twice, no member is `AnyOf` or `Opaque`, and the
+  // order carries no meaning: compare the members as a set.
+  AnyOf = 22,
+  // A type parameter of the enclosing generic type definition, by name. It
+  // appears only inside a definition that declares that name in its
+  // `type_params`.
+  TypeParam = 23
 };
 
 union ContractType switch (ContractTypeKind v)
@@ -137,17 +158,25 @@ case Vector:
 case Tuple:
   ContractType tuple<>;
 case Named:
-  ContractSpecId named;
+  ContractNamedType named;
 case U8:
   void;
 case Array:
   ContractArrayType array;
 case SignedToken:
-  ContractSignedTokenPreimage signed_token_preimage;
+  ContractType signed_token_payload; // #[rust(box_ptr)], #[cpp(box)]
 case U256:
   void;
 case I256:
   void;
+case Encoded:
+  ContractType encoded_inner; // #[rust(box_ptr)], #[cpp(box)]
+case Opaque:
+  void;
+case AnyOf:
+  ContractType any_of<>;
+case TypeParam:
+  ContractSpecString type_param;
 };
 
 // ---------------------------------------------------------------------------
@@ -200,8 +229,14 @@ struct ContractSpecInterface {
 // User-defined types (Rust: ContractTypeDef and components)
 // ---------------------------------------------------------------------------
 
+/// A generic struct declares its type parameters in `type_params`: non-empty
+/// names, with no name twice, that its fields refer to through `TypeParam`.
+/// Each use of the struct substitutes the `Named` type's arguments for them.
+/// A generic definition does not refer to itself, directly or through other
+/// definitions, so substitution always ends.
 struct ContractStructDef {
   ContractSpecId name;
+  ContractSpecString type_params<>;
   ContractField fields<>;
 };
 
@@ -239,8 +274,10 @@ struct ContractUnionCase {
   ContractUnionCaseType case_type;
 };
 
+/// `type_params` is as for `ContractStructDef`.
 struct ContractUnionDef {
   ContractSpecId name;
+  ContractSpecString type_params<>;
   ContractUnionCase cases<>;
 };
 

@@ -96,8 +96,8 @@ program DatabaseToExecutorInterface
     // current block. The last argument is the index of the entry to return.
     // The queried order is nondeterministic.
     ExpectedQueueEntry get_concurrent_retrocausal_queue_entry(BlockID,
-							      AddressAndKey,
-							      unsigned int) =
+                                                              AddressAndKey,
+                                                              unsigned int) =
     102;
 
     // TODO: consider whether we want to combine these or not.

@@ -56,7 +56,9 @@ The loader examines only `.x` files at the protocol repository root. Nested
 tool fixtures and other non-production files are excluded, and so are
 `discovery_deprecated.x` and `multiplex_deprecated.x`: `discovery.x` and
 `multiplex.x` redeclare their names, which the parser rejects as ambiguous, so
-the deprecated files are not checked for wire compatibility. The parser covers
+the deprecated files are not checked for wire compatibility. They are not
+checked for program-number collisions either: a gated program that reuses a
+number owned by an excluded file is not reported. The parser covers
 the XDR syntax used by this repository, including its anonymous inline
 aggregates; it is not a general-purpose implementation of every rpcgen dialect
 or preprocessor. The checker evaluates schema-level wire compatibility. It
@@ -65,22 +67,59 @@ binding compatibility, or whether a removed type is still used outside the
 program declarations present here. Source paths are reported; line numbers are
 not currently tracked.
 
-The tool exits 0 when clean, 1 for compatibility findings, and 2 when it cannot
-load or parse either revision. CI keeps exit 1 advisory but fails on exit 2.
+The tool exits 0 when clean, 1 for advisory findings only, 3 when any finding
+is gated, and 2 when it cannot load or parse either revision (or read the gate
+file). CI keeps exit 1 advisory but fails on exits 2 and 3.
 Pull requests compare their merge base with the exact PR head. Pushes compare
 the event's before/after commits; an initial push uses Git's empty tree so the
 whole pushed history is represented.
 
+## Gating
+
+`rpc-gate.txt` at the repository root names the programs that must not change
+incompatibly. One directive per line; `#` starts a comment:
+
+```text
+gate operator.x
+retired 0x20000000 1
+```
+
+- `gate <file.x>`: a finding is gated when that file is its base or head
+  source. A finding about a whole program (collision, renumber, deletion)
+  involves every file that declares it. A program-number collision is gated
+  when any owner is a gated file, even if the colliding program is in an
+  ungated file. A gated file that exists at neither revision prints a warning
+  on stderr (a typo guard, not an error). Gated findings print
+  with a `[gated] ` prefix and make the tool exit 3. All other findings stay
+  advisory (exit 1). Enums in a gated file are closed: a case added to an
+  existing enum is a gated R4 finding. In other files an added case is not a
+  finding.
+- `retired <program-number> <version-number>`: an interface version that was
+  removed on purpose. The program number is hex (`0x20000000`) or decimal. It
+  is a number, not a name, because two programs can share a short name. The R7
+  "version removed" finding for it is dropped.
+
+The tool reads `rpc-gate.txt` with git from both revisions, never from the
+working directory. Gated files are the union of the base and head `gate` lines,
+so a change cannot ungate a file by deleting `rpc-gate.txt` or its own `gate`
+line; ungating takes a separate change that lands first. `retired` lines come
+from the head only, so a change can retire a version it removes by adding the
+`retired` line itself. A file missing at a revision contributes nothing, so
+revisions without it stay fully advisory. Any other git failure is an error
+(exit 2).
+
 ## Reporting
 
 Advisory findings leave the job green, so the report has to travel to the
-reviewer rather than wait to be found. Every pull request run publishes the
+reviewer rather than wait to be found. Gated findings fail the job; the same
+report explains why. Every pull request run publishes the
 same report three ways:
 
 - a **pull request comment**, upserted through the `<!-- xdrcompat-report -->`
   marker so repeated pushes edit one comment in place instead of stacking;
-- **warning annotations** on the Files changed tab, anchored to each finding's
-  source file, capped at the ten GitHub renders per step with a notice naming
+- **annotations** on the Files changed tab, anchored to each finding's source
+  file: gated findings are errors and come first, advisory ones are warnings.
+  They are capped at the ten GitHub renders per step with a notice naming
   how many were withheld; and
 - the **job summary**, which carries the full untruncated report.
 
