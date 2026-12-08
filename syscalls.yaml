@@ -1122,11 +1122,19 @@ syscalls:
     description: >
       Adds a message to the current contract's outbound queue, for
       consumers that verify this chain as a light client. Not for events:
-      use LogEvent. Discarded if the frame aborts.
+      use LogEvent. The host computes the message's OutboundMessageHash, and
+      the block's tree of outbound messages (OutboundHash) gets a leaf of the
+      current contract and that hash. The host also logs the message itself,
+      as LogEvent would with topic0 the OutboundMessageHash and data the
+      message, so the preimage of every leaf is in the transaction's events.
+      Such an event alone does not show that the message was inserted:
+      LogEvent can emit the same one. Discarded, event and insert both, if
+      the frame aborts.
     errors:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >
-          The message is longer than kMaxOutboundMessageLen, or the current
+          The message is longer than kMaxOutboundMessageLen, the current
           contract has already inserted
           kConfigParamMaxOutboundQueueBlockEntries messages in this
-          transaction.
+          transaction, or the transaction has already emitted
+          kMaxEventsPerTransaction events.
