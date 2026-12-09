@@ -76,6 +76,8 @@ type_mappings:
     primitive_type: true
   - base_name: "Topic"
     rust_name: "[u8; 32]"
+  - base_name: "OutboundMessageId"
+    rust_name: "[u8; 32]"
   # An unsigned 256-bit integer: 32 bytes, least significant byte first, the
   # order a 128-bit integer's 16 bytes have in contract memory.
   - base_name: "U256Le"
@@ -1113,28 +1115,21 @@ syscalls:
           transaction's view. contract_hash is left untouched.
   - name: "OutboundQueueInsert"
     inputs:
-      - name: "message"
-        span_argument: true
+      - name: "message_id"
+        typename: "OutboundMessageId"
     outputs:
     number: 44
     since_minor: 4
     experimental: true
     description: >
-      Adds a message to the current contract's outbound queue, for
+      Adds message_id to the current contract's outbound queue, for
       consumers that verify this chain as a light client. Not for events:
-      use LogEvent. The host computes the message's OutboundMessageHash, and
-      the block's tree of outbound messages (OutboundHash) gets a leaf of the
-      current contract and that hash. The host also logs the message itself,
-      as LogEvent would with topic0 the OutboundMessageHash and data the
-      message, so the preimage of every leaf is in the transaction's events.
-      Such an event alone does not show that the message was inserted:
-      LogEvent can emit the same one. Discarded, event and insert both, if
-      the frame aborts.
+      use LogEvent. The block's tree of outbound messages (OutboundHash) gets
+      a leaf of the current contract and message_id. The chain does not
+      interpret message_id. Discarded if the frame aborts.
     errors:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >
-          The message is longer than kMaxEventLength less 32 bytes (the
-          event's topic), the current contract has already inserted
+          The current contract has already inserted
           kConfigParamMaxOutboundQueueBlockEntries messages in this
-          transaction, or the transaction has already emitted
-          kMaxEventsPerTransaction events.
+          transaction.
