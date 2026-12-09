@@ -62,9 +62,11 @@ program DatabaseToExecutorInterface
     // subtransaction; ids only name subtransactions for merging.
     //
     // Create a new subtransaction, with the given id, on top of the current
-    // (sub)transaction. The root transaction, and any subtransactions, should
-    // finish by calling this method with any deltas created during the (sub)
-    // transaction.
+    // (sub)transaction. Subtransactions should finish by calling this method
+    // with any deltas created during the subtransaction. It fails, as a
+    // storage write failure with no diagnostic, if the new subtransaction
+    // would take the last savepoint max_savepoint_depth allows: that one is
+    // left for try_push_root_subtransaction.
     //
     // On success, the subtransactions SubtransactionMerges lists are then
     // merged into those below them.
@@ -78,6 +80,12 @@ program DatabaseToExecutorInterface
 
     // Revert one or more subtransactions.
     RPCError pop_subtransactions(BlockID, TransactionID, unsigned int) = 3;
+
+    // As try_push_new_subtransaction, merging nothing, for the root
+    // transaction's deltas before commit_transaction; it may take the last
+    // savepoint.
+    TryPushSubtransactionResult try_push_root_subtransaction(
+      BlockID, TransactionID, StorageDeltaBatch, SubtransactionID) = 4;
 
     // Load the snapshot value of a storage item at the supplied address,
     // if it exists.
