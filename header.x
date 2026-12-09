@@ -1,4 +1,5 @@
 // clang-format off
+%#include "outbound_queue.hh"
 %#include "parallel.hh"
 %#include "transaction.hh"
 %#include "types.hh"
@@ -62,6 +63,9 @@ struct ProposalHeader {
 
   /// The Merkle root hash of the events.
   EventsHash events_hash;
+
+  /// The Merkle root hash of the block's outbound messages.
+  OutboundHash outbound_hash;
 };
 
 } // namespace hogd

@@ -13,14 +13,26 @@ type Finding struct {
 	Remedy     string `json:"remedy"`
 	BaseOrigin string `json:"base_origin,omitempty"`
 	HeadOrigin string `json:"head_origin,omitempty"`
+	// Program, ProgramNumber and Version identify a removed interface version
+	// (R7 only). Retirement is keyed by ProgramNumber, because two programs may
+	// share a short name.
+	Program       string `json:"program,omitempty"`
+	ProgramNumber uint32 `json:"program_number,omitempty"`
+	Version       uint32 `json:"version,omitempty"`
+	// Gated is set by ApplyGate for findings that involve a gated file.
+	Gated bool `json:"gated,omitempty"`
 }
 
 func (f Finding) Render() string {
+	prefix := ""
+	if f.Gated {
+		prefix = "[gated] "
+	}
 	where := ""
 	if f.BaseOrigin != "" || f.HeadOrigin != "" {
 		where = fmt.Sprintf("\n      source: %s -> %s", dash(f.BaseOrigin), dash(f.HeadOrigin))
 	}
-	return fmt.Sprintf("  %s  %s\n      %s%s\n      -> %s", f.Rule, f.Subject, f.Detail, where, f.Remedy)
+	return fmt.Sprintf("  %s%s  %s\n      %s%s\n      -> %s", prefix, f.Rule, f.Subject, f.Detail, where, f.Remedy)
 }
 func dash(s string) string {
 	if s == "" {
@@ -70,15 +82,32 @@ func firstOrigin(p *Program) string {
 	}
 	return p.Origins[0].Path
 }
-func programOrigins(m *Model, names []string) string {
+
+// allOrigins lists every file that declares the program, sorted and
+// ", "-joined. A program can span files (one version each), and a finding about
+// the whole program involves all of them.
+func allOrigins(ps ...*Program) string {
+	seen := map[string]bool{}
 	var paths []string
-	for _, name := range names {
-		if p := m.Programs[name]; p != nil {
-			paths = append(paths, firstOrigin(p))
+	for _, p := range ps {
+		for _, o := range p.Origins {
+			if !seen[o.Path] {
+				seen[o.Path] = true
+				paths = append(paths, o.Path)
+			}
 		}
 	}
 	sort.Strings(paths)
 	return strings.Join(paths, ", ")
+}
+func programOrigins(m *Model, names []string) string {
+	var ps []*Program
+	for _, name := range names {
+		if p := m.Programs[name]; p != nil {
+			ps = append(ps, p)
+		}
+	}
+	return allOrigins(ps...)
 }
 
 // stableMatches uses qualified identity first, then source-file plus short name.
@@ -150,18 +179,18 @@ func Check(base, head *Model) []Finding {
 		p := base.Programs[bk]
 		hk, ok := pm[bk]
 		if !ok {
-			out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("program %s (0x%x)", p.Name, p.Number), Detail: "program was deleted outright", Remedy: "deprecate across a release before removing; peers still call it", BaseOrigin: firstOrigin(p)})
+			out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("program %s (0x%x)", p.Name, p.Number), Detail: "program was deleted outright", Remedy: "deprecate across a release before removing; peers still call it", BaseOrigin: allOrigins(p)})
 			continue
 		}
 		np := head.Programs[hk]
 		if np.Number != p.Number {
-			out = append(out, Finding{Rule: "R8", Subject: "program " + p.Name, Detail: fmt.Sprintf("renumbered 0x%x -> 0x%x", p.Number, np.Number), Remedy: "program numbers are permanent; peers dial the old number", BaseOrigin: firstOrigin(p), HeadOrigin: firstOrigin(np)})
+			out = append(out, Finding{Rule: "R8", Subject: "program " + p.Name, Detail: fmt.Sprintf("renumbered 0x%x -> 0x%x", p.Number, np.Number), Remedy: "program numbers are permanent; peers dial the old number", BaseOrigin: allOrigins(p), HeadOrigin: allOrigins(np)})
 		}
 		for _, vn := range sortedIntKeys(p.Versions) {
 			v := p.Versions[vn]
 			nv, ok := np.Versions[vn]
 			if !ok {
-				out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("%s version %s (=%d)", p.Name, v.Name, vn), Detail: "interface version was removed", Remedy: "serve version N alongside N+1 until peers have migrated", BaseOrigin: v.Origin.Path})
+				out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("%s version %s (=%d)", p.Name, v.Name, vn), Detail: "interface version was removed", Remedy: "serve version N alongside N+1 until peers have migrated", BaseOrigin: v.Origin.Path, Program: p.Name, ProgramNumber: uint32(p.Number), Version: uint32(vn)})
 				continue
 			}
 			for _, pn := range sortedIntKeys(v.Procs) {

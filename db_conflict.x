@@ -120,11 +120,16 @@ enum ContractRejectCode {
   /// declares.
   ContractRejectMalformedArtifact = 4,
 
-  /// The artifact's format version is not the one this node reads.
+  /// The artifact's format version is not one this node reads, or is outside
+  /// the range the chain's configuration admits
+  /// (`kConfigParamMinRv32ArtifactVersion`,
+  /// `kConfigParamMaxRv32ArtifactVersion`).
   ContractRejectUnsupportedFormat = 5,
 
-  /// The artifact's VM profile, flags, entry ABI, or syscall ABI is not one
-  /// this node runs.
+  /// The artifact's VM profile, flags, entry ABI, or syscall API major is not
+  /// one this node runs, or the syscall API minor it declares is outside the
+  /// range the chain's configuration admits
+  /// (`kConfigParamMinSyscallApiMinor`, `kConfigParamMaxSyscallApiMinor`).
   ContractRejectUnsupportedAbi = 6,
 
   /// The gas schedule (version, digest) stamped into the artifact is not one
