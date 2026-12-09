@@ -4,6 +4,7 @@
 %#include "address_auth.hh"
 %#include "auth_claim.hh"
 %#include "event.hh"
+%#include "outbound_queue.hh"
 %#include "invoke_args.hh"
 %#include "db_conflict.hh"
 %#include "syscall_error.hh"
@@ -632,7 +633,7 @@ struct SyscallGetContractHashTrace {
 };
 
 struct SyscallOutboundQueueInsertInputs {
-  opaque message<>;
+  OutboundMessageId message_id;
 };
 
 struct SyscallOutboundQueueInsertOutputs {
