@@ -1124,9 +1124,9 @@ syscalls:
     description: >
       Adds message_id to the current contract's outbound queue, for
       consumers that verify this chain as a light client. Not for events:
-      use LogEvent. The block's tree of outbound messages (OutboundHash) gets
-      a leaf of the current contract and message_id. The chain does not
-      interpret message_id. Discarded if the frame aborts.
+      use LogEvent. message_id goes into the current contract's outbox for
+      the block (see OutboundHash). The chain does not interpret message_id.
+      Discarded if the frame aborts.
     errors:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >
