@@ -19,11 +19,13 @@ typedef unsigned int Protocol; // #[rust(newtype)]
 
 /// uint64_t, Unix time as nanoseconds elapsed since
 /// January 1, 1970 UTC
-typedef unsigned hyper TimePoint; // #[rust(newtype)] #[rust(no_debug)]
+// The Rust bindings keep the integer private, so that code states the unit
+// of any number it converts to or from one of these.
+typedef unsigned hyper TimePoint; // #[rust(newtype)] #[rust(no_debug)] #[rust(private_inner)]
 
 /// uint64_t, a length of time in nanoseconds: the difference between
 /// two TimePoints, in the unit of TimePoint.
-typedef unsigned hyper TimeSpan; // #[rust(newtype)] #[rust(no_debug)]
+typedef unsigned hyper TimeSpan; // #[rust(newtype)] #[rust(no_debug)] #[rust(private_inner)]
 
 /// Typedef representing a length of memory in bytes, within
 /// a contract's memory.  This is primarily used as an argument to syscalls,
@@ -220,6 +222,6 @@ struct AddressAndKey {
 /// The first block of transactions is at height 0.
 /// It is signed to prevent overflows in
 /// calculations.
-typedef hyper BlockHeight; // #[rust(newtype)]
+typedef hyper BlockHeight; // #[rust(newtype)] #[rust(private_inner)]
 
 } // namespace hogd
