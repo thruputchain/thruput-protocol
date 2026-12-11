@@ -72,3 +72,7 @@ case NondeterministicDataValidationFailure:
 };
 
 } // namespace hogd
+
+// hogd's runtime bounds on decoding these types (x23::decode_limits), so
+// every C++ decoder of them sees the same bounds.
+%#include "view_decode_limits.h"
