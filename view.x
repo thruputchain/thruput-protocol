@@ -12,10 +12,11 @@ namespace hogd {
 // chain's max_auth_token_depth, as it does a token MintAuthToken mints.
 typedef opaque SerializedAuthToken<>;
 
-// Most tokens a view may forward. Bounded on the wire so the decoder rejects
-// an oversized count from its length prefix instead of materializing every
-// token first. Matches the default kConfigParamMaxAuthTokens, which bounds
-// the token ids one Invoke hands its callee.
+// Maximum number of tokens a view may forward. Bounded on the wire so the
+// decoder rejects an oversized count from its length prefix instead of
+// materializing every token first. Matches the default
+// kConfigParamMaxAuthTokens, which bounds the token ids one Invoke hands its
+// callee.
 const kMaxViewForwardedAuthTokens = 64; // #[rust(const=u32)]
 
 struct TransactionViewQuery {
