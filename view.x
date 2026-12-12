@@ -9,8 +9,12 @@
 namespace hogd {
 
 // An XDR-encoded AuthToken, left opaque so the node decodes it under the
-// chain's max_auth_token_depth, as it does a token MintAuthToken mints.
-typedef opaque SerializedAuthToken<>;
+// chain's max_auth_token_depth, as it does a token MintAuthToken mints. A
+// struct rather than a typedef so a vector of them is its own C++ type, which
+// hogd bounds at decode time; the encoding is the same as a bare opaque<>.
+struct SerializedAuthToken {
+  opaque bytes<>;
+};
 
 struct TransactionViewQuery {
   // The invocation to be queried
@@ -73,7 +77,7 @@ case NondeterministicDataValidationFailure:
 
 } // namespace hogd
 
-// Declares hogd's runtime decode bounds for these types (x23::decode_limits),
-// so every C++ decoder of them applies the same limits. It names the types, so
-// it follows their definitions rather than sitting with the includes above.
+// Declares hogd's runtime decode bound on forwarded_tokens
+// (x23::decode_limits), so every C++ decoder of it applies the same limit. It
+// names the types, so it follows their definitions.
 %#include "view_decode_limits.h"
