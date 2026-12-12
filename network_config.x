@@ -31,7 +31,8 @@ enum ConfigParamID {
   kConfigParamMaxSubtransactionOutputBytes = 16,
   kConfigParamMinSyscallApiMinor = 17,
   kConfigParamMaxSyscallApiMinor = 18,
-  kConfigParamMaxOutboundQueueBlockEntries = 19
+  kConfigParamMaxOutboundQueueBlockEntries = 19,
+  kConfigParamMaxBatchSegments = 20
 };
 
 /// One configuration parameter and the value in force for it.
@@ -345,6 +346,20 @@ case kConfigParamMaxOutboundQueueBlockEntries:
   /// block over it is invalid. `OutboundQueueInsert` fails once the
   /// transaction alone is at the limit, so 0 disables it. 256 if not stated.
   unsigned int max_outbound_queue_block_entries;
+
+case kConfigParamMaxBatchSegments:
+  /// Segments one [`ParallelBatch`] of a proposal's `ProposalTxs` may have:
+  /// the length of its `segment_tokens` and `segment_bytes`, checked for each
+  /// batch before it is decoded or hashed.
+  ///
+  /// A segment may be empty, so the wire type ties the segment count to
+  /// neither the items nor the bytes a batch carries. The hash that commits
+  /// to a batch costs one SHA-256 per segment, so this is what bounds that
+  /// work. A proposal over the limit is invalid.
+  ///
+  /// No value was in force before this parameter. A configuration omitting
+  /// this one is not continuing an older rule: the value in force is 256.
+  unsigned int max_batch_segments;
 };
 
 /// The parameters a chain states, as a list rather than fixed fields. A new
