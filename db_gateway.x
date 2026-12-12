@@ -73,7 +73,9 @@ default:
   void;
 };
 
-/// Complete canonical XDR Contract bytes, keyed by SHA256 of these bytes.
+/// Complete canonical XDR Contract bytes, keyed by their contract hash:
+/// `SHA256(cxs(DomainSeparator("Contract")) || these bytes)` (see
+/// `ContractDeploymentHashPreimage`).
 /// A miss means unavailable here, not proof that the hash never existed.
 /// Content availability is not proof of deployment or transaction commitment.
 union DbGatewayContractResult switch (RPCError error)

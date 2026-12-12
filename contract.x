@@ -74,8 +74,7 @@ struct Rv32ContractSpecExtension {
 /// Discriminant 0 is retired. It selected an earlier contract runtime, which
 /// was removed once RV32 became the only deployable execution environment.
 /// Do not reuse the value: old encodings that carry it must fail to parse
-/// rather than silently decode as a live contract type. Ref hashes also rely
-/// on it staying unused (see `ContractDeploymentHashPreimage`).
+/// rather than silently decode as a live contract type.
 enum ContractType {
   /// Precompiled native contract implemented natively by the node.
   ///
@@ -143,7 +142,7 @@ case kRv32:
 ///
 /// ```text
 /// Contract A address:  0x1234...
-/// Contract B hash:     0xabcd...   (= SHA256(XDR(Contract B)))
+/// Contract B hash:     0xabcd...   (= the contract hash of Contract B)
 /// Deployment nonce:    0x5678...
 /// Result: SHA256(0x1234... || 0x5678... || 0xabcd...) = Contract B address
 /// ```
@@ -157,15 +156,14 @@ struct ContractDeploymentHashPreimage {
   /// at different addresses.
   SHA256Hash nonce;
 
-  /// SHA-256 hash of the XDR-encoded `Contract` being deployed.
-  ///
-  /// This hashes the entire union, not the bare code blob:
+  /// The contract hash of the `Contract` being deployed:
   ///
   /// ```text
-  /// contract_hash = SHA256(XDR(Contract))
+  /// contract_hash = SHA256(cxs(DomainSeparator("Contract")) || cxs(Contract))
   /// ```
   ///
-  /// The encoding covers the 4-byte `ContractType` discriminant followed by
+  /// This hashes the entire union, not the bare code blob. The encoding of
+  /// the `Contract` covers the 4-byte `ContractType` discriminant followed by
   /// the selected arm, so identical code deployed under a different contract
   /// type yields a different hash. For `kRv32` the arm is a `ContractBlob`,
   /// which is itself a 4-byte length prefix followed by the code padded to a
@@ -183,11 +181,9 @@ struct ContractDeploymentHashPreimage {
   /// ref_hash = SHA256(cxs(DomainSeparator("ContractRef")) || cxs(AddressAndKey))
   /// ```
   ///
-  /// where the `AddressAndKey` is the ref's target. A ref hash never has the
-  /// preimage of a contract hash: an XDR-encoded `DomainSeparator` begins with
-  /// its `ExtensionPoint` discriminant, 0, and an XDR-encoded `Contract`
-  /// begins with its `ContractType` discriminant, and `ContractType` 0 is
-  /// retired. So a ref and a contract never derive the same address.
+  /// where the `AddressAndKey` is the ref's target. The two hashes use
+  /// different domain separators, so a ref hash never has the preimage of a
+  /// contract hash, and a ref and a contract never derive the same address.
   SHA256Hash contract_hash;
 };
 
@@ -233,10 +229,10 @@ typedef opaque ContractEntrypointID[8]; // #[rust(newtype)]
 /// This allows the system to locate and instantiate the contract code
 /// without loading the full contract from storage.
 struct DeployedContractHash {
-  /// SHA-256 hash of the XDR-encoded `Contract`.
-  ///
-  /// Computed as `SHA256(XDR(Contract))`, identically to the `contract_hash`
-  /// field of `ContractDeploymentHashPreimage`.
+  /// The contract hash of the `Contract`:
+  /// `SHA256(cxs(DomainSeparator("Contract")) || cxs(Contract))`, computed
+  /// identically to the `contract_hash` field of
+  /// `ContractDeploymentHashPreimage`.
   SHA256Hash hash;
 
   /// Size of the contract code in bytes.
