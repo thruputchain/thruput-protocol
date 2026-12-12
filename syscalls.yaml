@@ -234,7 +234,9 @@ syscalls:
       - code: kSyscallErrorCodeInvalidSyscallInput
         description: >
           The invocation was rejected before any child frame ran: the contract
-          was not found, the invoke flags were invalid, the calldata is longer
+          was not found (for a contract ref, its target resolves to no
+          contract; see DeployContractRef), the invoke flags were invalid,
+          the calldata is longer
           than kConfigParamMaxCalldataLen, more auth token ids were supplied
           than kConfigParamMaxAuthTokens, or one or more of the supplied auth
           token ids are malformed, duplicated, or not owned by the current
@@ -343,7 +345,8 @@ syscalls:
       the given deployer address, nonce, and contract hash. This is a
       pure computation and does not actually deploy the contract.
       If caller_address is omitted, the current contract's address is
-      used, giving the address DeployContract would use.
+      used, giving the address DeployContract would use. Passing a ref
+      hash as contract_hash gives the address DeployContractRef would use.
     errors:
   - name: "DeployContract"
     inputs:
@@ -1090,29 +1093,41 @@ syscalls:
       - name: "address"
         typename: "ContractAddress"
         optional: true
+      - name: "max_depth"
+        typename: "uint32_t"
     outputs:
       - name: "contract_hash"
         typename: "SHA256Hash"
     number: 43
     since_minor: 3
     description: >
-      Returns the hash of the contract deployed at the queried address,
-      in the view of the current transaction.  Like other storage reads,
-      a contract observes earlier writes within the transaction
-      (from non-reverted frames) but not writes from concurrent transactions.
+      Returns the hash recorded at the queried address, following at most
+      max_depth contract refs, in the view of the current transaction.
+      Like other storage reads, a contract observes earlier writes within
+      the transaction (from non-reverted frames) but not writes from
+      concurrent transactions.
 
-      Omitting the input argument is equivalent to passing the current
-      frame's address.
+      Omitting the address is equivalent to passing the current frame's
+      address.
 
-      The returned hash is defined as SHA256(XDR(Contract)),
-      the SHA-256 hash of the XDR-encoded Contract.
-      This is the hash that DeployedContractHash records.
+      At a contract, the result is its contract hash, the hash that its
+      DeployedContractHash records, whatever max_depth is. At a contract
+      ref with max_depth 0, the result is the ref hash of its target (see
+      DeployContractRef). Otherwise the ref's target is read: a
+      DeployedContractHash there (a contract slot, or a contract's
+      Metadata) gives its contract hash, and a ref there is followed the
+      same way with one less max_depth. Each ref followed costs a storage
+      read. Refs can form cycles, so max_depth is what bounds the walk.
+
+      This reports what the refs name, not whether a ref can be invoked
+      (see DeployContractRef). For a ref that can be, max_depth 1 gives
+      the hash of the contract it runs.
     errors:
       - code: kSyscallErrorCodeStorageKeyNotExist
         description: >
-          Nothing is deployed at the address: its Metadata storage key, which
-          holds its DeployedContractHash, does not exist in the current
-          transaction's view. contract_hash is left untouched.
+          Nothing is deployed at the address, or the target of a ref it
+          followed holds neither a DeployedContractHash nor a ref.
+          contract_hash is left untouched.
   - name: "OutboundQueueInsert"
     inputs:
       - name: "message_id"
@@ -1133,3 +1148,75 @@ syscalls:
           The current contract has already inserted
           kConfigParamMaxOutboundQueueBlockEntries messages in this
           transaction.
+  - name: "DeployContractRef"
+    inputs:
+      - name: "nonce"
+        typename: "SHA256Hash"
+      - name: "target_address"
+        typename: "ContractAddress"
+      - name: "target_key"
+        typename: "StorageKeyContractData"
+        optional: true
+    outputs:
+      - name: "deployed_address"
+        typename: "ContractAddress"
+    number: 45
+    since_minor: 4
+    description: >
+      Deploys a contract ref: an address that runs the contract named by
+      the DeployedContractHash stored at another storage key, its target.
+      The target is the ContractData key target_key of target_address (a
+      contract slot), or, if target_key is omitted, the Metadata of
+      target_address (whatever contract that address runs).
+
+      The ref is deployed at the address DeployContract would use with the
+      ref hash in place of a contract hash, where
+      ref_hash = SHA256(cxs(DomainSeparator("ContractRef")) || cxs(target))
+      and target is the target's AddressAndKey (see
+      ContractDeploymentHashPreimage). GetContractHash with max_depth 0
+      returns this ref hash, so a contract can check a ref's target by
+      computing the ref hash of the target it expects.
+
+      The target is read whenever the ref is invoked, in the view of the
+      invoking transaction, so it need not exist when the ref is deployed.
+      A target that holds no item, holds any item other than a
+      DeployedContractHash (another ref included), or names a kNative
+      contract resolves to no contract, and invoking the ref fails as
+      Invoke does when the contract is not found. Invocation follows only
+      this one ref, so refs that form a cycle never loop.
+    errors:
+      - code: kSyscallErrorCodeContractAlreadyDeployed
+        description: >
+          A contract or ref is already deployed at the computed address,
+          either in a previous block or earlier in this transaction.
+
+          Like a contract, a ref can be deployed multiple times concurrently
+          in the same block.
+  - name: "WriteContractSlot"
+    inputs:
+      - name: "key"
+        typename: "StorageKeyContractData"
+      - name: "contract_hash"
+        typename: "SHA256Hash"
+    outputs:
+    number: 46
+    since_minor: 4
+    description: >
+      Writes a contract slot at the specified storage key: a
+      DeployedContractHash naming the contract with contract_hash. Every
+      contract ref whose target is this key then runs that contract: later
+      invocations in this transaction, and other transactions from the
+      next block.
+
+      Like BytestringSet, this overwrites any existing value at that key,
+      *even if* that value has a different type. DeleteObject deletes the
+      slot.
+
+      The contract is stored if the transaction commits, as for
+      DeployContract, and the slot costs the same storage as deploying it.
+    errors:
+      - code: kSyscallErrorCodeInvalidSyscallInput
+        description: >
+          DeployContract would refuse the contract: it is neither on chain
+          nor in the transaction's contracts_to_deploy field, or it is a
+          contract that cannot be deployed.

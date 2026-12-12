@@ -74,7 +74,8 @@ struct Rv32ContractSpecExtension {
 /// Discriminant 0 is retired. It selected an earlier contract runtime, which
 /// was removed once RV32 became the only deployable execution environment.
 /// Do not reuse the value: old encodings that carry it must fail to parse
-/// rather than silently decode as a live contract type.
+/// rather than silently decode as a live contract type. Ref hashes also rely
+/// on it staying unused (see `ContractDeploymentHashPreimage`).
 enum ContractType {
   /// Precompiled native contract implemented natively by the node.
   ///
@@ -174,6 +175,19 @@ struct ContractDeploymentHashPreimage {
   /// Native and mock contracts are hashed the same way, over a union whose
   /// arm holds a contract identifier instead of a blob. They do not use
   /// separately predefined hash constants.
+  ///
+  /// A contract ref (`kItemTypeContractRef`) is deployed with its ref hash in
+  /// this field:
+  ///
+  /// ```text
+  /// ref_hash = SHA256(cxs(DomainSeparator("ContractRef")) || cxs(AddressAndKey))
+  /// ```
+  ///
+  /// where the `AddressAndKey` is the ref's target. A ref hash never has the
+  /// preimage of a contract hash: an XDR-encoded `DomainSeparator` begins with
+  /// its `ExtensionPoint` discriminant, 0, and an XDR-encoded `Contract`
+  /// begins with its `ContractType` discriminant, and `ContractType` 0 is
+  /// retired. So a ref and a contract never derive the same address.
   SHA256Hash contract_hash;
 };
 
