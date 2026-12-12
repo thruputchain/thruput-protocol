@@ -127,7 +127,8 @@ enum StorageDeltaType {
   kDeltaTypeNonnegativeIntAdd = 5,
   kDeltaTypeAuthDataChange = 6,
   kDeltaTypeDeployContract = 7,
-  kDeltaTypeConsumeUniquifier = 8
+  kDeltaTypeConsumeUniquifier = 8,
+  kDeltaTypeDeployContractRef = 9
 };
 
 struct AuthDataChangeSigner {
@@ -223,14 +224,24 @@ case kDeltaTypeAuthDataChange:
   ///   - Will conflict with any other auth change delta in the same block.
   AuthDataChangeArgs auth_data_change;
 case kDeltaTypeDeployContract:
-  /// Deploys a new contract for the current address.
+  /// Writes a contract hash. What it does depends on the storage key type:
+  ///
+  ///   - At `Metadata`, deploys a new contract for the current address.
+  ///   - At a `ContractData` key of the current address, creates or replaces a contract slot.
+  ///     Every contract ref whose target is that key runs the named contract once the
+  ///     delta applies: for later invocations in the same transaction, and for other
+  ///     transactions from the next block.
+  ///
+  /// The named code must already be on chain or attached to the transaction.
   ///
   /// Item Type: `kItemTypeDeployedContractHash`
   ///
   /// Conflicts:
-  ///   - None.  The semantics of how contract deployment addresses are calculated (see [`ContractDeploymentHashPreimage`])
-  ///     if two transactions deploy a contract to the same address,
-  ///     then both transactions are deploying the exact same contract.
+  ///   - Will conflict with any other delta that creates a *different* item at the same storage key.
+  ///   - At `Metadata`, two deploys never conflict: by the semantics of how contract deployment
+  ///     addresses are calculated (see [`ContractDeploymentHashPreimage`]), if two transactions
+  ///     deploy a contract to the same address, then both transactions are deploying the exact
+  ///     same contract.
   DeployedContractHash deployed_contract_hash;
 case kDeltaTypeConsumeUniquifier:
   /// Add a [`Uniquifier`] to the replay cache.
@@ -240,6 +251,17 @@ case kDeltaTypeConsumeUniquifier:
   /// Conflicts:
   ///   - Will conflict with any other attempt to consume the same [`Uniquifier`].
   ConsumeUniquifierArgs consume_uniquifier_args;
+case kDeltaTypeDeployContractRef:
+  /// Deploys a contract ref for the current address: the address runs the contract
+  /// named by the `kItemTypeDeployedContractHash` stored at `contract_ref_target`.
+  ///
+  /// Item Type: `kItemTypeContractRef`
+  ///
+  /// Conflicts:
+  ///   - None.  A ref's address is derived from its target (see [`ContractDeploymentHashPreimage`]),
+  ///     so if two transactions deploy a ref to the same address,
+  ///     then both transactions are deploying the exact same ref.
+  AddressAndKey contract_ref_target;
 };
 
 /// Maximum heights with an unexpired consumed uniquifier in a cache.
