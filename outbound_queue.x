@@ -11,21 +11,23 @@ namespace hogd {
 /// outbound message. The chain does not interpret them.
 typedef opaque OutboundMessageId[32]; // #[rust(newtype)]
 
-/// One insert into the outbound queue, and one leaf of the block's tree of
-/// outbound messages (see [`OutboundHash`]).
+/// One insert into the outbound queue: the contract that made it and the id
+/// it inserted.
 struct OutboundMessage {
   /// The contract that called OutboundQueueInsert.
   ContractAddress sender;
   OutboundMessageId message_id;
 };
 
-/// Root of a block's Merkle tree of outbound messages. Its leaves are the
-/// block's inserts that commit, sorted by `sender`, then `message_id`, so
-/// their order does not depend on the order in which transactions ran. A
-/// sender that inserts the same `message_id` k times has k adjacent, identical
-/// leaves.
+/// The block's commitment to its outbound messages.
 ///
-/// Not specified here: the tree's node and proof format.
+/// Each sender's messages in the block form that sender's outbox, which is
+/// hashed on its own: the ids of its inserts that commit, sorted, so their
+/// order does not depend on the order in which transactions ran. An id
+/// inserted k times appears k times.
+///
+/// Not specified here: how an outbox is hashed, and how the block commits to
+/// its outboxes' hashes.
 typedef SHA256Hash OutboundHash; // #[rust(newtype)]
 
 } // namespace hogd

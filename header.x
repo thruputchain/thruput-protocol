@@ -64,7 +64,7 @@ struct ProposalHeader {
   /// The Merkle root hash of the events.
   EventsHash events_hash;
 
-  /// The Merkle root hash of the block's outbound messages.
+  /// The block's commitment to its outbound messages (see [`OutboundHash`]).
   OutboundHash outbound_hash;
 };
 
