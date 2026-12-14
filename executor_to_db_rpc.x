@@ -44,11 +44,14 @@ program DatabaseToExecutorInterface
     // transaction must always be applied to the top-level subtransaction.
     //
     // Create a new subtransaction on top of the current (sub)transaction.
-    // The root transaction, and any subtransactions, should finish
-    // by calling this method with any deltas created during the (sub)
-    // transaction.
+    // The root transaction, and any subtransactions, should finish by
+    // calling this method with any deltas created during the (sub)
+    // transaction; the bool is true for the root transaction's push, before
+    // commit_transaction. Any other push fails, as a storage write failure
+    // with no diagnostic, if it would take the last savepoint
+    // max_savepoint_depth allows: that one is left for the root's.
     TryPushSubtransactionResult try_push_new_subtransaction(
-      BlockID, TransactionID, StorageDeltaBatch) = 0;
+      BlockID, TransactionID, StorageDeltaBatch, bool) = 0;
     // We don't need a try_reserve_deltas method; use
     // try_push_new_subtransaction instead.
     RPCError commit_transaction(BlockID, TransactionID, NewContractBatch) = 1;

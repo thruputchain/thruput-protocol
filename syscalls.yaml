@@ -23,7 +23,7 @@
 # scripts/syscallcompat.py checks a change to this file against these rules.
 syscall_api_version:
   major: 1
-  minor: 3
+  minor: 4
 # The number of u32 arguments to a syscall.
 # (The riscv32 syscall ABI passes each argument slot in a 32-bit register.
 # The native mock entrypoint in test_ffi keeps u64 slots so it can carry host
@@ -75,6 +75,8 @@ type_mappings:
     rust_name: "u32"
     primitive_type: true
   - base_name: "Topic"
+    rust_name: "[u8; 32]"
+  - base_name: "OutboundMessageId"
     rust_name: "[u8; 32]"
   # An unsigned 256-bit integer: 32 bytes, least significant byte first, the
   # order a 128-bit integer's 16 bytes have in contract memory.
@@ -1111,3 +1113,23 @@ syscalls:
           Nothing is deployed at the address: its Metadata storage key, which
           holds its DeployedContractHash, does not exist in the current
           transaction's view. contract_hash is left untouched.
+  - name: "OutboundQueueInsert"
+    inputs:
+      - name: "message_id"
+        typename: "OutboundMessageId"
+    outputs:
+    number: 44
+    since_minor: 4
+    experimental: true
+    description: >
+      Adds message_id to the current contract's outbound queue, for
+      consumers that verify this chain as a light client. Not for events:
+      use LogEvent. The block's tree of outbound messages (OutboundHash) gets
+      a leaf of the current contract and message_id. The chain does not
+      interpret message_id. Discarded if the frame aborts.
+    errors:
+      - code: kSyscallErrorCodeInvalidSyscallInput
+        description: >
+          The current contract has already inserted
+          kConfigParamMaxOutboundQueueBlockEntries messages in this
+          transaction.

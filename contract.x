@@ -64,7 +64,7 @@ typedef Rv32ArtifactExtension Rv32ArtifactExtensions<>;
 
 /// The body of a `kRv32ExtensionContractSpec` extension.
 struct Rv32ContractSpecExtension {
-  /// Schema of `spec`. 1: `spec` is an XDR `ContractSpec` (contract_spec.x).
+  /// Schema of `spec`. 2: `spec` is an XDR `ContractSpec` (contract_spec.x).
   unsigned int schema_version;
   opaque spec<>;
 };

@@ -4,6 +4,7 @@
 %#include "address_auth.hh"
 %#include "auth_claim.hh"
 %#include "event.hh"
+%#include "outbound_queue.hh"
 %#include "invoke_args.hh"
 %#include "db_conflict.hh"
 %#include "syscall_error.hh"
@@ -631,6 +632,19 @@ struct SyscallGetContractHashTrace {
   SyscallGetContractHashOutputs *outputs;
 };
 
+struct SyscallOutboundQueueInsertInputs {
+  OutboundMessageId message_id;
+};
+
+struct SyscallOutboundQueueInsertOutputs {
+  void;
+};
+
+struct SyscallOutboundQueueInsertTrace {
+  SyscallOutboundQueueInsertInputs inputs;
+  SyscallOutboundQueueInsertOutputs *outputs;
+};
+
 // === Main Trace Body ===
 
 union SyscallTraceBody switch (SyscallNo syscall_number)
@@ -723,6 +737,8 @@ case kU128MulDivRem:
   SyscallU128MulDivRemTrace u128_mul_div_rem;
 case kGetContractHash:
   SyscallGetContractHashTrace get_contract_hash;
+case kOutboundQueueInsert:
+  SyscallOutboundQueueInsertTrace outbound_queue_insert;
 default:
   void;
 };

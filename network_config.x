@@ -30,7 +30,8 @@ enum ConfigParamID {
   kConfigParamMaxRv32ArtifactVersion = 15,
   kConfigParamMaxSubtransactionOutputBytes = 16,
   kConfigParamMinSyscallApiMinor = 17,
-  kConfigParamMaxSyscallApiMinor = 18
+  kConfigParamMaxSyscallApiMinor = 18,
+  kConfigParamMaxOutboundQueueBlockEntries = 19
 };
 
 /// One configuration parameter and the value in force for it.
@@ -107,9 +108,10 @@ case kConfigParamMaxContractSizeBytes:
 case kConfigParamMaxSavepointDepth:
   /// Storage savepoints one transaction may hold at once: one per successful
   /// `TryInvoke` whose writes are still held (finished siblings included),
-  /// plus the one the root commit takes. A `TryInvoke` whose child would go
-  /// past the limit still runs, then fails deterministically, as one that
-  /// loses a lock conflict does, and its writes are discarded.
+  /// plus the one the root commit takes. The proposer's storage refuses a
+  /// `TryInvoke` whose child would go past the limit: the child still runs,
+  /// then fails as one that loses a lock conflict does, and its writes are
+  /// discarded. Validators replay that outcome rather than check the limit.
   /// 1024 is the value in force for a configuration that does not state
   /// one.
   ///
@@ -336,6 +338,13 @@ case kConfigParamMaxSyscallApiMinor:
   /// parameter. The node rejects a genesis above the newest minor its build
   /// implements.
   unsigned int max_syscall_api_minor;
+
+case kConfigParamMaxOutboundQueueBlockEntries:
+  /// Outbound messages one sender may insert in one block. Enforced at
+  /// commit: a proposer leaves out a transaction that would exceed it, and a
+  /// block over it is invalid. `OutboundQueueInsert` fails once the
+  /// transaction alone is at the limit, so 0 disables it. 256 if not stated.
+  unsigned int max_outbound_queue_block_entries;
 };
 
 /// The parameters a chain states, as a list rather than fixed fields. A new
