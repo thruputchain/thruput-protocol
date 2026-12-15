@@ -9,20 +9,20 @@ namespace hogd {
 // clang-format on
 
 enum ExperimentType {
-  kExperimentTypeERC20Payments = 0,
-  kExperimentTypeERC20BasicAuthPayments = 1
+  kExperimentTypeTokenPayments = 0,
+  kExperimentTypeTokenBasicAuthPayments = 1
 };
 
-struct ERC20PaymentsConfig {
+struct TokenPaymentsConfig {
   unsigned hyper num_addresses;
   NetworkHash network_hash;
 };
 
 union ExperimentConfig switch (ExperimentType experiment_type)
 {
-case kExperimentTypeERC20Payments:
-case kExperimentTypeERC20BasicAuthPayments:
-  ERC20PaymentsConfig erc20_payments;
+case kExperimentTypeTokenPayments:
+case kExperimentTypeTokenBasicAuthPayments:
+  TokenPaymentsConfig token_payments;
 };
 
 typedef SignedTransaction InitializationBlock<>;

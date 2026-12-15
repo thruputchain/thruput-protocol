@@ -201,8 +201,8 @@ struct ContractDeploymentHashPreimage {
 ///
 /// # Example
 ///
-/// For an `"ERC20"` interface at version `"1.0.0"`, `transfer` is
-/// `SHA256("ERC20::1::transfer")[0..8]`.
+/// For a `"Token"` interface at version `"0.1.0"`, `transfer` is
+/// `SHA256("Token::0.1::transfer")[0..8]`.
 ///
 /// Interface IDs use the same prefix under a domain tag,
 /// `SHA256("thruput-interface::" || name || "::" || major)[0..8]`, so they
