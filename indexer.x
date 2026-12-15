@@ -353,8 +353,7 @@ struct IndexerCommittedBlockPayload {
   // order. That is enough to rebuild the trie and so to prove any of the
   // block's messages against consensus_value.proposal_header.outbound_hash,
   // which is recomputed whenever the payload is loaded from disk. What a
-  // message means is for its sender to say, usually in an event: the proof
-  // comes from this batch and the meaning from event_logs.
+  // message means is for its sender to say, usually in event_logs.
   OutboundMessageBatch outbound_messages;
 };
 
