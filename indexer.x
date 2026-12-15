@@ -3,6 +3,7 @@
 %#include "db_conflict.hh"
 %#include "event.hh"
 %#include "network.hh"
+%#include "outbound_queue.hh"
 %#include "pagination.hh"
 %#include "transaction.hh"
 %#include "types.hh"
@@ -327,9 +328,13 @@ struct IndexerOutboxOrigin {
 };
 
 /// Canonical committed-block payload returned to the indexer. The durable
-/// outbox record stores only `format_version` and `consensus_value`; the two
-/// batches live in the block's content-addressed events file, named by
-/// `consensus_value.proposal_header.events_hash`, and are reassembled on load.
+/// outbox record stores only `format_version` and `consensus_value`. The
+/// batches are reassembled on load from two content-addressed files:
+///
+/// - `event_logs` and `tx_bodies` from the block's events file, named by
+///   `consensus_value.proposal_header.events_hash`;
+/// - `outbound_messages` from the block's outbound file, named by
+///   `consensus_value.proposal_header.outbound_hash`.
 struct IndexerCommittedBlockPayload {
   unsigned int format_version;
   ConsensusValue consensus_value;
@@ -344,6 +349,13 @@ struct IndexerCommittedBlockPayload {
   // anything that validates against the header.
   TxEventLogBatch event_logs;
   ProposedTransactionBatch tx_bodies;
+  // Every key of the block's outbound trie, each once, in no significant
+  // order. That is enough to rebuild the trie and so to prove any of the
+  // block's messages against consensus_value.proposal_header.outbound_hash,
+  // which is recomputed whenever the payload is loaded from disk. What a
+  // message means is for its sender to say, usually in an event: the proof
+  // comes from this batch and the meaning from event_logs.
+  OutboundMessageBatch outbound_messages;
 };
 
 struct IndexerCommittedBlockIdentity {
