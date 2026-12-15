@@ -35,7 +35,10 @@ enum SchedGatewaySubmitOutcome {
   SchedGatewaySubmitRetryable = 2,
   // This request definitely did not admit the transaction because an internal
   // dependency failed. An RPC failure instead makes admission indeterminate.
-  SchedGatewaySubmitInternalError = 3
+  SchedGatewaySubmitInternalError = 3,
+  // This request did not admit the transaction because the sender had
+  // no native tokens for scheduling. Funding the sender can change this.
+  SchedGatewaySubmitUnfunded = 4
 };
 
 typedef SchedGatewaySubmitOutcome SchedGatewaySubmitOutcomeBatch<>;
