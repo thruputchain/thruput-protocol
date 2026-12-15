@@ -223,18 +223,20 @@ case kDeltaTypeConsumeUniquifier:
   ///   - Will conflict with any other attempt to consume the same [`Uniquifier`].
   ConsumeUniquifierArgs consume_uniquifier_args;
 case kDeltaTypeOutboundQueueInsert:
-  /// Counts the OutboundQueueInsert calls a contract made: this many, never 0, in the
+  /// Counts the `OutboundQueueInsert` calls a contract made: this many, never 0, in the
   /// (sub)transaction that carries the delta. Applied at the contract's `OutboundQueue` key.
   ///
   /// The database holds the count against the contract's
-  /// kConfigParamMaxOutboundQueueBlockEntries. It gets no message ids: every insert counts,
-  /// including one that repeats an id.
+  /// `kConfigParamMaxOutboundQueueBlockEntries`. It gets no message ids: every insert
+  /// counts, including one that repeats an id.
   ///
   /// Item Type: None. Nothing is stored at the key.
   ///
   /// Conflicts:
-  ///   - None with another transaction's inserts. The ExclusiveLock flag is not supported at this key.
-  ///   - In a proposal, fails with CapacityExceeded if it would take the contract past its limit for the block.
+  ///   - None with another transaction's inserts. The `ExclusiveLock` flag is not
+  ///     supported at this key.
+  ///   - In a proposal, fails with `CapacityExceeded` if it would take the contract past
+  ///     its limit for the block.
   unsigned int outbound_inserts;
 };
 

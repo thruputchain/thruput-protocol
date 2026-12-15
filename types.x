@@ -188,7 +188,7 @@ enum StorageKeyType {
   /// to prevent transaction replay attacks.
   ReplayCache = 4,
 
-  /// The address's outbound queue (see outbound_queue.x).
+  /// The address's outbound queue (see [`OutboundHash`]).
   ///
   /// Not storage: no item is ever stored here, and nothing can be read from
   /// it. The key exists so that an insert into the queue is a
