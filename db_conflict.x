@@ -43,7 +43,8 @@ enum DbConflictCode {
   QueueConsumer = 6,
 
   /// A per-item capacity limit was hit: replay-cache active heights or
-  /// nonces, retrocausal-queue block entries, or auth signer slots.
+  /// nonces, retrocausal-queue block entries, auth signer slots, or a
+  /// contract's outbound inserts in the block.
   CapacityExceeded = 7,
 
   /// The native-token balance at the diagnostic's address cannot cover the
@@ -57,13 +58,7 @@ enum DbConflictCode {
   /// another slot of the same address already holds that key, whether
   /// committed or set by the same change. The table would count one
   /// key's weight twice, so the change is refused.
-  DuplicateSigner = 9,
-
-  /// The contract at the diagnostic's address would pass
-  /// kConfigParamMaxOutboundQueueBlockEntries outbound inserts in this
-  /// block. An outbound queue has no storage key, so the diagnostic's key
-  /// means nothing.
-  OutboundQueueFull = 10
+  DuplicateSigner = 9
 };
 
 /// How much conflict diagnostic detail try_push_new_subtransaction reports

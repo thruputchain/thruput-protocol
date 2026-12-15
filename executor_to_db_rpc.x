@@ -23,19 +23,6 @@ typedef FlaggedStorageDelta StorageDeltaBatch<>;
 
 typedef Contract NewContractBatch<>;
 
-/// How many times one contract called OutboundQueueInsert during one
-/// (sub)transaction. The database holds the count against that contract's
-/// kConfigParamMaxOutboundQueueBlockEntries. It needs no message ids: every
-/// insert counts, including one that repeats an id.
-struct OutboundInsertCount {
-  ContractAddress sender;
-  /// Never 0.
-  unsigned int count;
-};
-
-/// One entry per sender.
-typedef OutboundInsertCount OutboundInsertCountBatch<>;
-
 /// Result of try_push_new_subtransaction. On kRPCStorageWriteFailed —
 /// the nondeterministic transaction failure — carries the conflict
 /// diagnostics at the level the database selected from the block's
@@ -63,14 +50,8 @@ program DatabaseToExecutorInterface
     // commit_transaction. Any other push fails, as a storage write failure
     // with no diagnostic, if it would take the last savepoint
     // max_savepoint_depth allows: that one is left for the root's.
-    //
-    // The OutboundInsertCountBatch counts the (sub)transaction's outbound
-    // inserts, and belongs to it as its deltas do: popping it gives the
-    // counts back. In a proposal, a push that would take a sender past its
-    // limit fails as a storage write failure with OutboundQueueFull.
     TryPushSubtransactionResult try_push_new_subtransaction(
-      BlockID, TransactionID, StorageDeltaBatch, OutboundInsertCountBatch,
-      bool) = 0;
+      BlockID, TransactionID, StorageDeltaBatch, bool) = 0;
     // We don't need a try_reserve_deltas method; use
     // try_push_new_subtransaction instead.
     RPCError commit_transaction(BlockID, TransactionID, NewContractBatch) = 1;

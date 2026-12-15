@@ -107,7 +107,8 @@ enum StorageDeltaType {
   kDeltaTypeNonnegativeIntAdd = 5,
   kDeltaTypeAuthDataChange = 6,
   kDeltaTypeDeployContract = 7,
-  kDeltaTypeConsumeUniquifier = 8
+  kDeltaTypeConsumeUniquifier = 8,
+  kDeltaTypeOutboundQueueInsert = 9
 };
 
 struct AuthDataChangeSigner {
@@ -132,8 +133,9 @@ struct ConsumeUniquifierArgs {
 /// One change (of possibly many) accumulated by a transaction to be applied to the database
 /// if the transaction commits.
 ///
-/// Each operation (other than `kDeltaTypeDelete`) will create an item of one specific type
-/// at the storage key it is applied to.  `kDeltaTypeDelete` will delete the item.
+/// Each operation (other than `kDeltaTypeDelete` and `kDeltaTypeOutboundQueueInsert`) will
+/// create an item of one specific type at the storage key it is applied to.
+/// `kDeltaTypeDelete` will delete the item, and `kDeltaTypeOutboundQueueInsert` stores nothing.
 /// These writes overwrite an existing item at the storage key, if any.
 /// Two deltas conflict with each other if they would create different types of items
 /// at the same storage key (or if one would delete an item that the other would create).
@@ -220,6 +222,20 @@ case kDeltaTypeConsumeUniquifier:
   /// Conflicts:
   ///   - Will conflict with any other attempt to consume the same [`Uniquifier`].
   ConsumeUniquifierArgs consume_uniquifier_args;
+case kDeltaTypeOutboundQueueInsert:
+  /// Counts the OutboundQueueInsert calls a contract made: this many, never 0, in the
+  /// (sub)transaction that carries the delta. Applied at the contract's `OutboundQueue` key.
+  ///
+  /// The database holds the count against the contract's
+  /// kConfigParamMaxOutboundQueueBlockEntries. It gets no message ids: every insert counts,
+  /// including one that repeats an id.
+  ///
+  /// Item Type: None. Nothing is stored at the key.
+  ///
+  /// Conflicts:
+  ///   - None with another transaction's inserts. The ExclusiveLock flag is not supported at this key.
+  ///   - In a proposal, fails with CapacityExceeded if it would take the contract past its limit for the block.
+  unsigned int outbound_inserts;
 };
 
 /// Maximum heights with an unexpired consumed uniquifier in a cache.
