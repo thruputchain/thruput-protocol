@@ -51,9 +51,10 @@ field bristlecone.BristleconeSafeStatement.value hogd.ConsensusValue one
 # Complete Contract XDR, decoded by thruput-tools' contract artifact reader.
 field hogd.DbGatewayContractResult.contract_xdr hogd.Contract one
 
-# Each forwarded token is an encoded AuthToken (hogd view.cc decodes it as
-# RegisteredAuthToken, which has AuthToken's wire format).
-field hogd.TransactionViewQuery.forwarded_tokens hogd.AuthToken one
+# Each forwarded token (TransactionViewQuery.forwarded_tokens) is an encoded
+# AuthToken (hogd view.cc decodes it as RegisteredAuthToken, which has
+# AuthToken's wire format).
+field hogd.SerializedAuthToken.bytes hogd.AuthToken one
 
 # With schema_version kRv32ContractSpecSchemaVersion (contract.x), the only
 # schema today, `spec` is a ContractSpec. The contractSpec digest hashes this
