@@ -57,7 +57,13 @@ enum DbConflictCode {
   /// another slot of the same address already holds that key, whether
   /// committed or set by the same change. The table would count one
   /// key's weight twice, so the change is refused.
-  DuplicateSigner = 9
+  DuplicateSigner = 9,
+
+  /// The contract at the diagnostic's address would pass
+  /// kConfigParamMaxOutboundQueueBlockEntries outbound inserts in this
+  /// block. An outbound queue has no storage key, so the diagnostic's key
+  /// means nothing.
+  OutboundQueueFull = 10
 };
 
 /// How much conflict diagnostic detail try_push_new_subtransaction reports
