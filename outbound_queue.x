@@ -21,6 +21,9 @@ struct OutboundMessage {
   OutboundMessageId message_id;
 };
 
+/// A batch of outbound messages.
+typedef OutboundMessage OutboundMessageBatch<>;
+
 /// Root of the block's Merkle-Patricia trie of outbound messages, the kind of
 /// trie behind `TxsHash` and `EventsHash`. Every message with an insert that
 /// commits is one leaf:
