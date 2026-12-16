@@ -42,8 +42,8 @@ program EventExecutor
     //
     // The OutboundMessageBatch is the transaction's outbound messages: one
     // entry for each OutboundQueueInsert that was not discarded. The event
-    // server adds them to the block's outbound trie, where a message already
-    // present changes nothing, so the batch may repeat one.
+    // server collects them for the block's outbound tree, which holds each
+    // message once (see OutboundHash), so the batch may repeat one.
     RPCError eventexecutor_emit_event(BlockID, TransactionID, TxEventLog,
                                       ProposedTransaction,
                                       OutboundMessageBatch) = 30;
@@ -52,9 +52,9 @@ program EventExecutor
 
 /// The roots the event server computes when a block closes.
 struct EventBlockRoots {
-  /// `ProposalHeader::events_hash`.
+  /// Root of the block's events trie: `ProposalHeader::events_hash`.
   EventsHash events_hash;
-  /// `ProposalHeader::outbound_hash`.
+  /// Root of the block's outbound tree: `ProposalHeader::outbound_hash`.
   OutboundHash outbound_hash;
 };
 
