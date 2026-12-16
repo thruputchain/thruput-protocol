@@ -12,7 +12,10 @@ namespace hogd {
 enum DbSchedResult {
   DbSchedResultOK = 0,
   DbSchedResultError = 1,
-  DbSchedResultInvalidParentId = 2
+  DbSchedResultInvalidParentId = 2,
+  // A native-token age lookup found neither an age nor a balance.
+  // A failed read or a balance without an age is DbSchedResultError.
+  DbSchedResultUnfunded = 3
 };
 
 const kNativeTokenAgeGroupToSchedule = 0;
