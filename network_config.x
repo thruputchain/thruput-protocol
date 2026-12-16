@@ -341,10 +341,11 @@ case kConfigParamMaxSyscallApiMinor:
   unsigned int max_syscall_api_minor;
 
 case kConfigParamMaxOutboundQueueBlockEntries:
-  /// Outbound messages one sender may insert in one block. Enforced at
-  /// commit: a proposer leaves out a transaction that would exceed it, and a
-  /// block over it is invalid. `OutboundQueueInsert` fails once the
-  /// transaction alone is at the limit, so 0 disables it. 256 if not stated.
+  /// Outbound messages one sender may insert in one block. Every insert
+  /// counts, including one that repeats a `message_id`. Enforced at commit: a
+  /// proposer leaves out a transaction that would exceed it, and a block over
+  /// it is invalid. `OutboundQueueInsert` fails once the transaction alone is
+  /// at the limit, so 0 disables it. 256 if not stated.
   unsigned int max_outbound_queue_block_entries;
 
 case kConfigParamMaxBatchSegments:
