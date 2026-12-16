@@ -349,11 +349,12 @@ struct IndexerCommittedBlockPayload {
   // anything that validates against the header.
   TxEventLogBatch event_logs;
   ProposedTransactionBatch tx_bodies;
-  // Every key of the block's outbound trie, each once, in no significant
-  // order. That is enough to rebuild the trie and so to prove any of the
-  // block's messages against consensus_value.proposal_header.outbound_hash,
-  // which is recomputed whenever the payload is loaded from disk. What a
-  // message means is for its sender to say, usually in event_logs.
+  // The leaves of the block's outbound tree, in tree order: each message
+  // once, ascending. Entry i is leaf i, so the batch alone gives the audit
+  // path that proves any of the block's messages against
+  // consensus_value.proposal_header.outbound_hash, which is recomputed
+  // whenever the payload is loaded from disk. What a message means is for its
+  // sender to say, usually in event_logs.
   OutboundMessageBatch outbound_messages;
 };
 
