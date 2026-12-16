@@ -3,8 +3,9 @@ namespace hogd {
 // Definitions for network config parameters
 
 /// ServerAddress is an IP (or hostname) and port address, separated by a
-/// colon. At most 259 bytes: the longest DNS name (253) and ":65535".
-typedef string ServerAddress<259>;
+/// colon. At most 260 bytes: the longest DNS name (254 with a final dot)
+/// and ":65535".
+typedef string ServerAddress<260>;
 
 /// UPID is a globally unique process identifier (function of start time, place
 /// and randomness)
