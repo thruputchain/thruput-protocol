@@ -62,13 +62,14 @@ const kDogwoodMaxChunkBytes = 500000; // #[rust(const=u32)]
 //   < 10,000,000        5                 2                250,000
 //   otherwise           5                 2                500,000
 //
-// Each payload sheaf holds the next ceil(num_payload_bytes /
-// num_payload_sheaves) bytes of the payload (the last sheaves may hold
-// fewer, or none), cut into ceil(that / max_bytes_per_chunk) chunks of equal
-// size; a chunk the payload does not fill is padded with zeros. Reed-Solomon
-// coding across the sheaves gives the parity sheaves, which follow the
-// payload sheaves in sheaf_index. Every chunk of a transmission has the same
-// size.
+// With S = ceil(num_payload_bytes / num_payload_sheaves), each payload sheaf
+// holds the next S bytes of the payload (the last sheaves may hold fewer, or
+// none). Every sheaf has C = ceil(S / max_bytes_per_chunk) chunks, and every
+// chunk is B = ceil(S / C) bytes: chunk c of a sheaf holds the sheaf's bytes
+// from c * B, padded with zeros past the sheaf's end. Reed-Solomon coding
+// across the sheaves gives the parity sheaves, which follow the payload
+// sheaves in sheaf_index and have the same C chunks of B bytes. For example,
+// 68,001 bytes is one payload sheaf of three 22,667-byte chunks.
 struct DogwoodTransmission {
   DogwoodTransmissionID transmission_id;
   DogwoodInt64 num_payload_bytes;
