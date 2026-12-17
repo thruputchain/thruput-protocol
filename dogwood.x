@@ -2,14 +2,23 @@ namespace hogd {
 
 // trees
 
-typedef SHA256Hash DogwoodTreeHash;
-
+// A node of a route tree: a validator, and how many children it has there.
 struct DogwoodTreeNode {
   ValidatorID node;
-  DogwoodTreeHash children<>;
+  DogwoodInt32 num_children;
 };
 
-typedef DogwoodTreeNode DogwoodTreeNodes<>;
+// A route tree, as its nodes in pre-order: the root, then the subtree of
+// each of its children in turn, each laid out the same way. The counts give
+// the shape: the tree whose root A has the children B and C, where B has the
+// child D, is [(A, 2), (B, 1), (D, 0), (C, 0)]. A list is a tree only if the
+// root's subtree, read this way, ends exactly at the end of the list. A
+// route's validators are distinct.
+typedef DogwoodTreeNode DogwoodTree<>;
+
+// The SHA-256 hash of a DogwoodTree's XDR encoding (the length, then the
+// nodes).
+typedef SHA256Hash DogwoodTreeHash;
 
 // protocol
 
@@ -21,9 +30,11 @@ struct DogwoodStream {
   DogwoodStreamID stream_id;
 };
 
+// A delivery's route: the hash of a tree its sender disseminated earlier in a
+// DogwoodRouting, or the tree itself.
 struct DogwoodRoute {
   DogwoodTreeHash *route_hash;
-  DogwoodTreeNodes *route_nodes;
+  DogwoodTree *route_tree;
 };
 
 enum DogwoodTransmissionType {
@@ -61,7 +72,7 @@ struct DogwoodDelivery {
 };
 
 struct DogwoodRouting {
-  DogwoodTreeNodes routes<>;
+  DogwoodTree routes<>;
 };
 
 // signed messages
