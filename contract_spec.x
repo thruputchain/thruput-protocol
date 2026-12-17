@@ -124,7 +124,10 @@ enum ContractTypeKind {
   // A type parameter of the enclosing generic type definition, by name. It
   // appears only inside a definition that declares that name in its
   // `type_params`.
-  TypeParam = 23
+  TypeParam = 23,
+  // Same value encoding as String, with a maximum length in bytes.
+  // Use String when the contract declares no bound.
+  BoundedString = 24
 };
 
 union ContractType switch (ContractTypeKind v)
@@ -177,6 +180,10 @@ case AnyOf:
   ContractType any_of<>;
 case TypeParam:
   ContractSpecString type_param;
+case BoundedString:
+  // Count only the string contents, not the length prefix or padding.
+  // For UTF-8, count encoded bytes. Zero permits only the empty string.
+  unsigned int max_bytes;
 };
 
 // ---------------------------------------------------------------------------
