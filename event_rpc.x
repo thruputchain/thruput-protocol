@@ -1,6 +1,7 @@
 %#include "consensus.hh"
 %#include "db_conflict.hh"
 %#include "event.hh"
+%#include "outbound_queue.hh"
 %#include "rpc_types.hh"
 %#include "transaction.hh"
 
@@ -38,14 +39,28 @@ program EventExecutor
     // indexer alongside the event log.  In proposal mode the executor assembles
     // it from the SignedTransaction it executed plus the nondeterministic data
     // it produced; in validation mode it is the ProposedTransaction it was given.
+    //
+    // The OutboundMessageBatch is the transaction's outbound messages: one
+    // entry for each OutboundQueueInsert that was not discarded. The event
+    // server collects them for the block's outbound tree, which holds each
+    // message once (see OutboundHash), so the batch may repeat one.
     RPCError eventexecutor_emit_event(BlockID, TransactionID, TxEventLog,
-                                      ProposedTransaction) = 30;
+                                      ProposedTransaction,
+                                      OutboundMessageBatch) = 30;
   } = 1;
 } = 0x8aa81224;
 
+/// The roots the event server computes when a block closes.
+struct EventBlockRoots {
+  /// Root of the block's events trie: `ProposalHeader::events_hash`.
+  EventsHash events_hash;
+  /// Root of the block's outbound tree: `ProposalHeader::outbound_hash`.
+  OutboundHash outbound_hash;
+};
+
 union EventBlockResult switch (RPCError error) {
 case kRPCNone:
-  SHA256Hash root_hash;
+  EventBlockRoots roots;
 default:
   void;
 };
