@@ -66,6 +66,9 @@ struct ContractArrayType {
   unsigned int len;
 };
 
+// Represent variable-length byte sequences as Vector(U8, max_len).
+// Encode their contents as packed bytes. Use 0xffffffff for an unbounded
+// sequence. Fixed-length byte sequences use Array(U8, len).
 struct ContractVectorType {
   ContractType element; // #[rust(box_ptr)], #[cpp(box)]
   unsigned int max_len;
@@ -89,7 +92,7 @@ enum ContractTypeKind {
   U128 = 6,
   I128 = 7,
   String = 8,
-  Bytes = 9,
+  // 9 is reserved (formerly Bytes). Do not reuse.
   Address = 10,
   Option = 11,
   Vector = 12,
@@ -106,9 +109,9 @@ enum ContractTypeKind {
   // Contract values are exactly 32 bytes, most-significant byte first, in
   // two's-complement representation. Event topics use the same bytes directly.
   I256 = 19,
-  // A value of the inner type, carried on the wire as its encoding inside
-  // `Bytes`. The bytes hold exactly one value of the inner type and nothing
-  // after it. A caller that does not know the inner type can still pass the
+  // A value of the inner type, encoded as a variable-length byte sequence.
+  // The bytes hold exactly one value of the inner type and nothing after
+  // it. A caller that does not know the inner type can still pass the
   // value on. The inner type reaches no `SignedToken`: a token's handle is
   // not part of its encoding.
   Encoded = 20,
@@ -146,9 +149,10 @@ case U128:
 case I128:
   void;
 case String:
-  void;
-case Bytes:
-  void;
+  // Maximum length of the UTF-8 contents in bytes, excluding the length
+  // prefix and padding. Use 0xffffffff for an unbounded string. Zero
+  // permits only the empty string.
+  unsigned int max_len;
 case Address:
   void;
 case Option:

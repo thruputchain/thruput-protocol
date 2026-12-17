@@ -4,6 +4,7 @@
 %#include "auth_token.hh"
 %#include "invoke_flag.hh"
 %#include "event.hh"
+%#include "outbound_queue.hh"
 %#include "syscall_error.hh"
 
 namespace hogd {
@@ -45,6 +46,11 @@ struct TransactionViewResult {
   GasAmount gas_consumed;
 
   TxEmittedEvent events<>;
+
+  // One entry for each OutboundQueueInsert the invocation made that was not
+  // discarded, as the event server receives them for a transaction. A view
+  // commits nothing, so these are only what the invocation would send.
+  OutboundMessage outbound_messages<>;
 };
 
 enum TransactionViewStatus {
