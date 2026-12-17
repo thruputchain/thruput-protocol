@@ -52,8 +52,9 @@ const kDogwoodMaxChunkBytes = 500000; // #[rust(const=u32)]
 
 // A transmission of num_payload_bytes bytes, at least 1 and at most
 // kDogwoodMaxPayloadBytes, from a delivery's source, which numbers its own
-// transmissions. The size alone gives the transmission's regime, the same
-// at every node:
+// transmissions, coded under the regime its other fields state. A receiver
+// requires the regime the table below gives for num_payload_bytes, so that a
+// sender and a receiver on different regimes find out at the first chunk:
 //
 //   num_payload_bytes   payload sheaves   parity sheaves   max chunk bytes
 //   < 100,000           1                 2                34,000
@@ -61,15 +62,20 @@ const kDogwoodMaxChunkBytes = 500000; // #[rust(const=u32)]
 //   < 10,000,000        5                 2                250,000
 //   otherwise           5                 2                500,000
 //
-// Each payload sheaf holds the next ceil(num_payload_bytes / payload
-// sheaves) bytes of the payload (the last sheaves may hold fewer, or none),
-// cut into ceil(that / max chunk bytes) chunks of equal size; a chunk the
-// payload does not fill is padded with zeros. Reed-Solomon coding across the
-// sheaves gives the parity sheaves, which follow the payload sheaves in
-// sheaf_index. Every chunk of a transmission has the same size.
+// Each payload sheaf holds the next ceil(num_payload_bytes /
+// num_payload_sheaves) bytes of the payload (the last sheaves may hold
+// fewer, or none), cut into ceil(that / max_bytes_per_chunk) chunks of equal
+// size; a chunk the payload does not fill is padded with zeros. Reed-Solomon
+// coding across the sheaves gives the parity sheaves, which follow the
+// payload sheaves in sheaf_index. Every chunk of a transmission has the same
+// size.
 struct DogwoodTransmission {
   DogwoodTransmissionID transmission_id;
   DogwoodInt64 num_payload_bytes;
+  DogwoodInt32 num_payload_sheaves;
+  DogwoodInt32 num_parity_sheaves;
+  DogwoodInt32 max_bytes_per_chunk;
+  DogwoodInt32 shuffle_seed; // used to shuffle sheafs for cross-sheaf coding
 };
 
 struct DogwoodChunk {
