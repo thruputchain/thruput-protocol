@@ -1,5 +1,10 @@
-# Files whose xdrcompat findings block CI. Read from the base and head revisions (gated files are the union).
-#   gate <file.x>                               (its enums are closed: an added case is a finding)
+# Files and programs whose xdrcompat findings block CI. Read from the base and head revisions (union).
+#   gate <file.x>                               (its enums and reachable enums are closed)
+#   gate program <program-number>               (gate one program without gating sibling programs in the same file)
 #   retired <program-number> <version-number>   (an interface version removed on purpose;
 #                                                number is hex 0x... or decimal)
 gate operator.x
+gate sched_gateway.x
+gate db_gateway.x
+gate view_gateway.x
+gate program 0x4321aaaa  # IndexerBlockExplorer (in indexer.x; EventIndexer stays ungated)
