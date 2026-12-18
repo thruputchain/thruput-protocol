@@ -2,6 +2,7 @@
 
 %#include "network.hh"
 %#include "syscall_error.hh"
+%#include "transaction_trace.hh"
 %#include "types.hh"
 %#include "view.hh"
 
@@ -110,6 +111,24 @@ default:
   void;
 };
 
+enum ViewGatewayTransactionTraceOutcome {
+  // This executor retains a trace of the transaction's most recent execution.
+  ViewGatewayTransactionTraceFound = 0,
+  // Tracing is on, but no trace is retained for this hash: the executor never
+  // ran the transaction, or has since discarded the trace.
+  ViewGatewayTransactionTraceNotFound = 1,
+  // This executor does not record traces. Only a local development node does.
+  ViewGatewayTransactionTraceDisabled = 2
+};
+
+union ViewGatewayTransactionTraceResult switch (ViewGatewayTransactionTraceOutcome outcome)
+{
+case ViewGatewayTransactionTraceFound:
+  InvocationFrameTrace trace;
+default:
+  void;
+};
+
 // Executor-owned read-only invocation service used by public RPC gateways.
 program ViewGateway
 {
@@ -118,6 +137,10 @@ program ViewGateway
     ViewGatewayIntroOutcome viewgateway_intro(ProtocolCommit) = 0;
     ViewGatewayResult viewgateway_view(TransactionViewQuery) = 1;
     ViewGatewayBatchResult viewgateway_view_batch(ViewGatewayBatchQuery) = 2;
+    // Only a local development node serves data. The reply is this executor's
+    // own trusted output: the trace of the transaction's most recent execution
+    // here, retained best-effort.
+    ViewGatewayTransactionTraceResult viewgateway_get_transaction_trace(TransactionHash) = 3;
   } = 1;
 }
 = 0x56475759;
