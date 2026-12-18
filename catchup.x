@@ -22,6 +22,7 @@ struct CatchupBlocksRequest {
   CatchupSpan spans<>;
 };
 
+// #[rust(untrusted)]
 struct SignedCatchupBlocksRequest {
   ValidatorPublicInfo signer;
   Signature signature;
@@ -33,6 +34,7 @@ struct CatchupBlocksResult {
   CatchupBlock blocks<>;
 };
 
+// #[rust(untrusted)]
 struct SignedCatchupBlocksResult {
   ValidatorPublicInfo signer;
   Signature signature;

@@ -84,13 +84,14 @@ struct BristleconeNote {
   BristleconeContent content;
 };
 
+// #[rust(untrusted)]
 struct BristleconeEnvelope {
   BristleconeNote note;
   // The sending party's signature over the XDR encoding of the note.
   Signature signature;
 };
 
-typedef BristleconeEnvelope BristleconeEnvelopes<>;
+typedef BristleconeEnvelope BristleconeEnvelopes<>; // #[rust(untrusted)]
 
 struct BristleconeQuorumSet {
   BristleconeCount threshold;
