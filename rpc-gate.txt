@@ -1,8 +1,11 @@
 # Files and programs whose xdrcompat findings block CI. Read from the base and head revisions (union).
 #   gate <file.x>                               (its enums and reachable enums are closed)
 #   gate program <program-number>               (gate one program without gating sibling programs in the same file)
-#   retired <program-number> <version-number>   (an interface version removed on purpose;
-#                                                number is hex 0x... or decimal)
+#   retired <program-number> <version-number> # <reason>
+#                                               (an interface version removed on purpose;
+#                                                number is hex 0x... or decimal; cannot be reused)
+#   allow-versions <program-number> <max> # <reason>
+#                                               (override the default max of 2 live versions N/N+1)
 gate operator.x
 gate sched_gateway.x
 gate db_gateway.x

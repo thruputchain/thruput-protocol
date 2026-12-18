@@ -641,7 +641,7 @@ func TestGateIgnoresUngatedFiles(t *testing.T) {
 func TestGateDropsRetiredVersion(t *testing.T) {
 	base := model(t, map[string]string{"operator.x": "program Operator { version Operator1 { void ping(void)=1; }=1; version Operator2 { void ping(void)=1; }=2; }=0x20000000;"})
 	head := model(t, map[string]string{"operator.x": "program Operator { version Operator2 { void ping(void)=1; }=2; }=0x20000000;"})
-	if got := ApplyGate(mustGate(t, "gate operator.x\nretired 0x20000000 1\n"), Check(base, head)); len(got) != 0 {
+	if got := ApplyGate(mustGate(t, "gate operator.x\nretired 0x20000000 1 # drained\n"), Check(base, head)); len(got) != 0 {
 		t.Fatalf("retired version must be dropped: %#v", got)
 	}
 	got := ApplyGate(mustGate(t, "gate operator.x\n"), Check(base, head))
@@ -651,11 +651,11 @@ func TestGateDropsRetiredVersion(t *testing.T) {
 }
 
 func TestParseGate(t *testing.T) {
-	g := mustGate(t, "# header\n\ngate operator.x  # trailing\nretired 0x20000000 1\n  retired 536870912 3\n")
+	g := mustGate(t, "# header\n\ngate operator.x  # trailing\nretired 0x20000000 1 # drained\n  retired 536870912 3 # superseded\n")
 	if !g.Files["operator.x"] || len(g.Files) != 1 || !g.Retired[0x20000000][1] || !g.Retired[0x20000000][3] {
 		t.Fatalf("parsed: %#v", g)
 	}
-	for _, bad := range []string{"frobnicate x.x\n", "gate\n", "retired 0x20000000\n", "retired 0x20000000 x\n", "retired Operator 1\n", "gate a.x b.x\n"} {
+	for _, bad := range []string{"frobnicate x.x\n", "gate\n", "retired 0x20000000\n", "retired 0x20000000 1\n", "retired 0x20000000 1 #\n", "retired 0x20000000 x # bad\n", "retired Operator 1 # bad\n", "allow-versions 0x20000000 3\n", "allow-versions 0x20000000 0 # bad\n", "gate a.x b.x\n"} {
 		if _, err := ParseGate(bad); err == nil {
 			t.Fatalf("%q should be an error", bad)
 		}
@@ -800,8 +800,8 @@ func TestLoadGateUnionsBaseAndHead(t *testing.T) {
 
 func TestLoadGateRetiredComesFromHeadOnly(t *testing.T) {
 	d := gateRepo(t)
-	base := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 7\n")
-	head := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 1\n")
+	base := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 7 # old\n")
+	head := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 1 # drained\n")
 	g, err := LoadGate(d, base, head)
 	if err != nil || !g.Retired[0x20000000][1] || g.Retired[0x20000000][7] {
 		t.Fatalf("retired is head-only: %v %#v", err, g)
@@ -845,7 +845,7 @@ func TestRetirementIsKeyedByProgramNumber(t *testing.T) {
 		"a.x": "namespace A { program P { version P2 { void ping(void)=1; }=2; }=0x20000001; }",
 		"b.x": "namespace B { program P { version P2 { void ping(void)=1; }=2; }=0x20000002; }",
 	})
-	got := ApplyGate(mustGate(t, "gate a.x\ngate b.x\nretired 0x20000001 1\n"), Check(base, head))
+	got := ApplyGate(mustGate(t, "gate a.x\ngate b.x\nretired 0x20000001 1 # drained\n"), Check(base, head))
 	if len(got) != 1 || got[0].ProgramNumber != 0x20000002 || !got[0].Gated {
 		t.Fatalf("retiring A's version must leave B's finding: %#v", got)
 	}
@@ -944,5 +944,44 @@ func TestGateProgramSeparatesTwoProgramsInOneFile(t *testing.T) {
 	}
 	if gated != 1 || advisory != 1 {
 		t.Fatalf("want 1 gated and 1 advisory, got %#v", got)
+	}
+}
+
+func TestVersionLifecycleMaxLiveAndAllowVersions(t *testing.T) {
+	base := model(t, map[string]string{
+		"gw.x": `program Gw {
+			version Gw1 { int f1(void) = 1; } = 1;
+			version Gw2 { int f2(void) = 1; } = 2;
+		} = 0x20000001;`,
+	})
+	head := model(t, map[string]string{
+		"gw.x": `program Gw {
+			version Gw1 { int f1(void) = 1; } = 1;
+			version Gw2 { int f2(void) = 1; } = 2;
+			version Gw3 { int f3(void) = 1; } = 3;
+		} = 0x20000001;`,
+	})
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R9" || !got[0].Gated {
+		t.Fatalf("want 1 gated R9 for 3 live versions: %#v", got)
+	}
+	if got := GatedCheck(mustGate(t, "gate gw.x\nallow-versions 0x20000001 3 # long client migration\n"), base, head); len(got) != 0 {
+		t.Fatalf("allow-versions override should permit 3 live versions: %#v", got)
+	}
+}
+
+func TestRetiredVersionCannotBeReused(t *testing.T) {
+	base := model(t, map[string]string{
+		"gw.x": `program Gw { version Gw2 { int f2(void) = 1; } = 2; } = 0x20000001;`,
+	})
+	head := model(t, map[string]string{
+		"gw.x": `program Gw {
+			version Gw1 { int f1(void) = 1; } = 1;
+			version Gw2 { int f2(void) = 1; } = 2;
+		} = 0x20000001;`,
+	})
+	got := GatedCheck(mustGate(t, "gate gw.x\nretired 0x20000001 1 # dropped in v0.2.0\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R10" || !got[0].Gated || !strings.Contains(got[0].Detail, "cannot be reused") {
+		t.Fatalf("want gated R10 for reused retired version: %#v", got)
 	}
 }
