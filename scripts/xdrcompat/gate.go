@@ -9,25 +9,40 @@ import (
 // gateFile is read from the base and head revisions at the repository root.
 const gateFile = "rpc-gate.txt"
 
-// Gate lists the files and program numbers whose findings block CI, and the
-// interface versions that were retired on purpose.
+// defaultMaxLiveVersions is the maximum number of concurrent version blocks
+// allowed on a gated program (N and N+1 per docs/rpc-conventions.md §3) unless
+// overridden with `allow-versions`.
+const defaultMaxLiveVersions = 2
+
+// Gate lists the files and program numbers whose findings block CI, the
+// interface versions that were retired on purpose, and any per-program live
+// version cap overrides.
 type Gate struct {
-	Files    map[string]bool
-	Programs map[uint32]bool
-	Retired  map[uint32]map[uint32]bool
+	Files         map[string]bool
+	Programs      map[uint32]bool
+	Retired       map[uint32]map[uint32]bool
+	AllowVersions map[uint32]uint32
 }
 
 // ParseGate reads rpc-gate.txt. One directive per line; '#' starts a comment.
 //
 //	gate <file.x>
 //	gate program <program-number>
-//	retired <program-number> <version-number>
+//	retired <program-number> <version-number> # <reason>
+//	allow-versions <program-number> <max-versions> # <reason>
 //
 // Program numbers are hex (0x20000000) or decimal.
 func ParseGate(text string) (*Gate, error) {
-	g := &Gate{Files: map[string]bool{}, Programs: map[uint32]bool{}, Retired: map[uint32]map[uint32]bool{}}
+	g := &Gate{
+		Files:         map[string]bool{},
+		Programs:      map[uint32]bool{},
+		Retired:       map[uint32]map[uint32]bool{},
+		AllowVersions: map[uint32]uint32{},
+	}
 	for i, line := range strings.Split(text, "\n") {
+		comment := ""
 		if c := strings.Index(line, "#"); c >= 0 {
+			comment = strings.TrimSpace(line[c+1:])
 			line = line[:c]
 		}
 		f := strings.Fields(line)
@@ -44,6 +59,9 @@ func ParseGate(text string) (*Gate, error) {
 			}
 			g.Programs[num] = true
 		case f[0] == "retired" && len(f) == 3:
+			if comment == "" {
+				return nil, fmt.Errorf("%s:%d: retired requires a '# reason' comment", gateFile, i+1)
+			}
 			num, err := parseNumber(f[1])
 			if err != nil {
 				return nil, fmt.Errorf("%s:%d: bad program number %q", gateFile, i+1, f[1])
@@ -56,6 +74,19 @@ func ParseGate(text string) (*Gate, error) {
 				g.Retired[num] = map[uint32]bool{}
 			}
 			g.Retired[num][uint32(n)] = true
+		case f[0] == "allow-versions" && len(f) == 3:
+			if comment == "" {
+				return nil, fmt.Errorf("%s:%d: allow-versions requires a '# reason' comment", gateFile, i+1)
+			}
+			num, err := parseNumber(f[1])
+			if err != nil {
+				return nil, fmt.Errorf("%s:%d: bad program number %q", gateFile, i+1, f[1])
+			}
+			maxV, err := strconv.ParseUint(f[2], 10, 32)
+			if err != nil || maxV == 0 {
+				return nil, fmt.Errorf("%s:%d: bad version limit %q", gateFile, i+1, f[2])
+			}
+			g.AllowVersions[num] = uint32(maxV)
 		default:
 			return nil, fmt.Errorf("%s:%d: bad directive %q", gateFile, i+1, strings.TrimSpace(line))
 		}
@@ -161,7 +192,70 @@ func ApplyGate(g *Gate, findings []Finding) []Finding {
 // GatedCheck runs Check plus the rules that hold only for gated files, then
 // applies the gate.
 func GatedCheck(g *Gate, base, head *Model) []Finding {
-	return ApplyGate(g, append(Check(base, head), closedEnumAdditions(g, base, head)...))
+	findings := Check(base, head)
+	findings = append(findings, closedEnumAdditions(g, base, head)...)
+	findings = append(findings, versionLifecycleFindings(g, head)...)
+	return ApplyGate(g, findings)
+}
+
+func isProgramGated(g *Gate, p *Program) bool {
+	if g.Programs[uint32(p.Number)] {
+		return true
+	}
+	for _, o := range p.Origins {
+		if g.Files[o.Path] {
+			return true
+		}
+	}
+	return false
+}
+
+// versionLifecycleFindings enforces two maintenance-window guards on head:
+//  1. A version marked `retired` in rpc-gate.txt may not be re-declared.
+//  2. A gated program may carry at most defaultMaxLiveVersions (N and N+1)
+//     concurrent version blocks unless overridden via `allow-versions`.
+func versionLifecycleFindings(g *Gate, head *Model) []Finding {
+	var out []Finding
+	for _, pk := range sortedKeys(head.Programs) {
+		p := head.Programs[pk]
+		num := uint32(p.Number)
+		for _, vn := range sortedIntKeys(p.Versions) {
+			if g.Retired[num][uint32(vn)] {
+				v := p.Versions[vn]
+				out = append(out, Finding{
+					Rule:          "R10",
+					Subject:       fmt.Sprintf("%s version %s (=%d)", p.Name, v.Name, vn),
+					Detail:        fmt.Sprintf("version %d of 0x%x is listed as retired in %s and cannot be reused", vn, num, gateFile),
+					Remedy:        "allocate a new version number instead of reusing a retired one",
+					HeadOrigin:    v.Origin.Path,
+					Program:       p.Name,
+					ProgramNumber: num,
+					Version:       uint32(vn),
+					Gated:         true,
+				})
+			}
+		}
+		if !isProgramGated(g, p) {
+			continue
+		}
+		limit := uint32(defaultMaxLiveVersions)
+		if override, ok := g.AllowVersions[num]; ok {
+			limit = override
+		}
+		if uint32(len(p.Versions)) > limit {
+			out = append(out, Finding{
+				Rule:          "R9",
+				Subject:       fmt.Sprintf("program %s (0x%x)", p.Name, num),
+				Detail:        fmt.Sprintf("has %d live versions; maximum allowed is %d (N and N+1)", len(p.Versions), limit),
+				Remedy:        fmt.Sprintf("retire the oldest version via `retired 0x%x <ver> # <reason>`, or add `allow-versions 0x%x %d # <reason>` to %s", num, num, len(p.Versions), gateFile),
+				HeadOrigin:    allOrigins(p),
+				Program:       p.Name,
+				ProgramNumber: num,
+				Gated:         true,
+			})
+		}
+	}
+	return out
 }
 
 // reachableEnums returns the qualified names of every enum reachable from any
