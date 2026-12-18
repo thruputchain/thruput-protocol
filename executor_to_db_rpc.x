@@ -19,6 +19,9 @@ default:
   void;
 };
 
+/// The order of deltas in a batch is deliberately unspecified: it must not
+/// change the result, and hog_exec shuffles each batch in debug builds so tests
+/// catch code that depends on it.
 typedef FlaggedStorageDelta StorageDeltaBatch<>;
 
 typedef Contract NewContractBatch<>;
