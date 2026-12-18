@@ -2,7 +2,6 @@
 
 %#include "network.hh"
 %#include "syscall_error.hh"
-%#include "transaction.hh"
 %#include "transaction_trace.hh"
 %#include "types.hh"
 %#include "view.hh"
@@ -112,20 +111,19 @@ default:
   void;
 };
 
-enum ViewGatewayTransactionTraceOutcome {
-  // This executor retains a trace of the transaction's most recent execution.
-  ViewGatewayTransactionTraceFound = 0,
-  // Tracing is on, but no trace is retained for this hash: the executor never
-  // ran the transaction, or has since discarded the trace.
-  ViewGatewayTransactionTraceNotFound = 1,
-  // This executor does not record traces. Only a local development node does.
-  ViewGatewayTransactionTraceDisabled = 2
+// The view's payload and the full trace of its execution. Only the executor
+// fills the trace, so its recursion through child_trace is trusted output.
+struct ViewGatewayTracedPayload {
+  ViewGatewayPayload view;
+  InvocationFrameTrace trace;
 };
 
-union ViewGatewayTransactionTraceResult switch (ViewGatewayTransactionTraceOutcome outcome)
+union ViewGatewayTracedResult switch (ViewGatewayOutcome outcome)
 {
-case ViewGatewayTransactionTraceFound:
-  InvocationFrameTrace trace;
+case ViewGatewayOk:
+  ViewGatewayTracedPayload payload;
+case ViewGatewayInvalidInput:
+  SyscallErrorCode error_code;
 default:
   void;
 };
@@ -138,10 +136,9 @@ program ViewGateway
     ViewGatewayIntroOutcome viewgateway_intro(ProtocolCommit) = 0;
     ViewGatewayResult viewgateway_view(TransactionViewQuery) = 1;
     ViewGatewayBatchResult viewgateway_view_batch(ViewGatewayBatchQuery) = 2;
-    // Only a local development node serves data. The reply is this executor's
-    // own trusted output: the trace of the transaction's most recent execution
-    // here, retained best-effort.
-    ViewGatewayTransactionTraceResult viewgateway_get_transaction_trace(TransactionHash) = 3;
+    // viewgateway_view, also returning the execution's trace. Only a local
+    // development node serves it; other executors answer PROC_UNAVAIL.
+    ViewGatewayTracedResult viewgateway_view_traced(TransactionViewQuery) = 3;
   } = 1;
 }
 = 0x56475759;
