@@ -899,3 +899,50 @@ func TestGatedEnumGainingACaseIsGated(t *testing.T) {
 		t.Fatalf("added cases in ungated files are not findings: %#v", got)
 	}
 }
+
+func TestGatedProgramTransitiveEnumAdditionIsGated(t *testing.T) {
+	base := model(t, map[string]string{
+		"enums.x":  "enum Code { OK = 0 }; enum Unused { A = 0 };",
+		"shared.x": "struct Wrap { Code code; };",
+		"gw.x":     "program Gw { version Gw1 { Wrap get(void) = 1; } = 1; } = 0x20000001;",
+	})
+	head := model(t, map[string]string{
+		"enums.x":  "enum Code { OK = 0, NEW = 1 }; enum Unused { A = 0, B = 1 };",
+		"shared.x": "struct Wrap { Code code; };",
+		"gw.x":     "program Gw { version Gw1 { Wrap get(void) = 1; } = 1; } = 0x20000001;",
+	})
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R4" || got[0].Subject != "enum Code" || !got[0].Gated || !strings.Contains(got[0].Detail, "reachable from gated program Gw") {
+		t.Fatalf("want one gated R4 for reachable enum Code only: %#v", got)
+	}
+}
+
+func TestGateProgramSeparatesTwoProgramsInOneFile(t *testing.T) {
+	base := model(t, map[string]string{
+		"indexer.x": `
+			program Explorer { version E1 { int get(void) = 1; } = 1; } = 0x4321aaaa;
+			program EventIdx { version V1 { int pull(void) = 1; } = 1; } = 0x4321aaac;
+		`,
+	})
+	head := model(t, map[string]string{
+		"indexer.x": `
+			program Explorer { version E1 { hyper get(void) = 1; } = 1; } = 0x4321aaaa;
+			program EventIdx { version V1 { hyper pull(void) = 1; } = 1; } = 0x4321aaac;
+		`,
+	})
+	got := GatedCheck(mustGate(t, "gate program 0x4321aaaa\n"), base, head)
+	var gated, advisory int
+	for _, f := range got {
+		if f.Gated {
+			gated++
+			if !strings.HasPrefix(f.Subject, "Explorer.") {
+				t.Fatalf("unexpected gated finding: %#v", f)
+			}
+		} else {
+			advisory++
+		}
+	}
+	if gated != 1 || advisory != 1 {
+		t.Fatalf("want 1 gated and 1 advisory, got %#v", got)
+	}
+}

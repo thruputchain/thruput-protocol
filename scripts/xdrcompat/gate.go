@@ -9,22 +9,23 @@ import (
 // gateFile is read from the base and head revisions at the repository root.
 const gateFile = "rpc-gate.txt"
 
-// Gate lists the files whose findings block CI, and the interface versions
-// that were retired on purpose.
+// Gate lists the files and program numbers whose findings block CI, and the
+// interface versions that were retired on purpose.
 type Gate struct {
-	Files   map[string]bool
-	Retired map[uint32]map[uint32]bool
+	Files    map[string]bool
+	Programs map[uint32]bool
+	Retired  map[uint32]map[uint32]bool
 }
 
 // ParseGate reads rpc-gate.txt. One directive per line; '#' starts a comment.
 //
 //	gate <file.x>
+//	gate program <program-number>
 //	retired <program-number> <version-number>
 //
-// The program number is hex (0x20000000) or decimal. Retirement is keyed by
-// number because two programs can share a short name.
+// Program numbers are hex (0x20000000) or decimal.
 func ParseGate(text string) (*Gate, error) {
-	g := &Gate{Files: map[string]bool{}, Retired: map[uint32]map[uint32]bool{}}
+	g := &Gate{Files: map[string]bool{}, Programs: map[uint32]bool{}, Retired: map[uint32]map[uint32]bool{}}
 	for i, line := range strings.Split(text, "\n") {
 		if c := strings.Index(line, "#"); c >= 0 {
 			line = line[:c]
@@ -36,6 +37,12 @@ func ParseGate(text string) (*Gate, error) {
 		switch {
 		case f[0] == "gate" && len(f) == 2:
 			g.Files[f[1]] = true
+		case f[0] == "gate" && len(f) == 3 && f[1] == "program":
+			num, err := parseNumber(f[2])
+			if err != nil {
+				return nil, fmt.Errorf("%s:%d: bad program number %q", gateFile, i+1, f[2])
+			}
+			g.Programs[num] = true
 		case f[0] == "retired" && len(f) == 3:
 			num, err := parseNumber(f[1])
 			if err != nil {
@@ -121,6 +128,9 @@ func LoadGate(repo, base, head string) (*Gate, error) {
 	for f := range bg.Files {
 		hg.Files[f] = true
 	}
+	for num := range bg.Programs {
+		hg.Programs[num] = true
+	}
 	return hg, nil
 }
 
@@ -132,6 +142,9 @@ func ApplyGate(g *Gate, findings []Finding) []Finding {
 	for _, f := range findings {
 		if f.Rule == "R7" && g.Retired[f.ProgramNumber][f.Version] {
 			continue
+		}
+		if f.ProgramNumber != 0 && g.Programs[f.ProgramNumber] {
+			f.Gated = true
 		}
 		for _, origin := range []string{f.BaseOrigin, f.HeadOrigin} {
 			for _, path := range strings.Split(origin, ", ") {
@@ -151,21 +164,95 @@ func GatedCheck(g *Gate, base, head *Model) []Finding {
 	return ApplyGate(g, append(Check(base, head), closedEnumAdditions(g, base, head)...))
 }
 
-// closedEnumAdditions reports cases added to an existing enum in a gated file.
-// Enums in gated files are closed (docs/rpc-conventions.md): an old client
-// cannot decode a new value, so a new value needs a new program version.
-// Elsewhere appending a case is normal, so this is not part of Check.
+// reachableEnums returns the qualified names of every enum reachable from any
+// program declared in a gated file or listed in g.Programs.
+func reachableEnums(g *Gate, m *Model) map[string]string {
+	enums := map[string]string{}
+	seen := map[string]bool{}
+	var visit func(ns, name, via string)
+	visit = func(ns, name, via string) {
+		k, ok := m.lookup(ns, name)
+		if !ok || seen[k] || !m.hasType(k) {
+			return
+		}
+		seen[k] = true
+		switch {
+		case m.Enums[k] != nil:
+			if _, exists := enums[k]; !exists {
+				enums[k] = via
+			}
+		case m.Typedefs[k] != nil:
+			td := m.Typedefs[k]
+			visit(td.Namespace, td.Type.Base, via)
+		case m.Structs[k] != nil:
+			s := m.Structs[k]
+			for _, f := range s.Fields {
+				visit(s.Namespace, f.Type.Base, via)
+			}
+		case m.Unions[k] != nil:
+			u := m.Unions[k]
+			visit(u.Namespace, u.Discriminant.Type.Base, via)
+			for _, arm := range u.Arms {
+				visit(u.Namespace, arm.Field.Type.Base, via)
+			}
+			if u.Default != nil {
+				visit(u.Namespace, u.Default.Type.Base, via)
+			}
+		}
+	}
+	for _, pk := range sortedKeys(m.Programs) {
+		p := m.Programs[pk]
+		gated := g.Programs[uint32(p.Number)]
+		for _, o := range p.Origins {
+			if g.Files[o.Path] {
+				gated = true
+			}
+		}
+		if !gated {
+			continue
+		}
+		for _, vn := range sortedIntKeys(p.Versions) {
+			v := p.Versions[vn]
+			for _, pn := range sortedIntKeys(v.Procs) {
+				pr := v.Procs[pn]
+				visit(p.Namespace, pr.Ret.Base, p.Name)
+				for _, arg := range pr.Args {
+					visit(p.Namespace, arg.Base, p.Name)
+				}
+			}
+		}
+	}
+	return enums
+}
+
+// closedEnumAdditions reports cases added to an existing enum in a gated file
+// or transitively reachable from a gated program. Enums on gated interfaces are
+// closed (docs/rpc-conventions.md): an old client cannot decode a new enum
+// value, so a new value needs a new program version. Elsewhere appending a case
+// is normal, so this is not part of Check.
 func closedEnumAdditions(g *Gate, base, head *Model) []Finding {
+	baseReach := reachableEnums(g, base)
+	headReach := reachableEnums(g, head)
 	var out []Finding
 	em := stableMatches(base.Enums, head.Enums, func(d *Enum) (string, string) { return d.Name, d.Origin.Path })
 	for _, bk := range sortedKeys(em) {
-		a, b := base.Enums[bk], head.Enums[em[bk]]
-		if !g.Files[a.Origin.Path] && !g.Files[b.Origin.Path] {
+		hk := em[bk]
+		a, b := base.Enums[bk], head.Enums[hk]
+		direct := g.Files[a.Origin.Path] || g.Files[b.Origin.Path]
+		via := headReach[hk]
+		if via == "" {
+			via = baseReach[bk]
+		}
+		if !direct && via == "" {
 			continue
 		}
 		for _, c := range sortedKeys(b.Cases) {
 			if _, present := a.Cases[c]; !present {
-				out = append(out, Finding{Rule: "R4", Subject: "enum " + b.Name, Detail: fmt.Sprintf("case %s = %s was added to a closed enum", c, head.constValue(b.Namespace, b.Cases[c])), Remedy: "enums in a gated file are closed; add the value in a new program version", BaseOrigin: a.Origin.Path, HeadOrigin: b.Origin.Path})
+				detail := fmt.Sprintf("case %s = %s was added to a closed enum", c, head.constValue(b.Namespace, b.Cases[c]))
+				if !direct {
+					detail += fmt.Sprintf(" (reachable from gated program %s)", via)
+				}
+				out = append(out, Finding{Rule: "R4", Subject: "enum " + b.Name, Detail: detail, Remedy: "enums on gated interfaces are closed; add the value in a new program version", BaseOrigin: a.Origin.Path, HeadOrigin: b.Origin.Path, Gated: true})
 			}
 		}
 	}
