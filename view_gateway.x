@@ -39,7 +39,11 @@ enum ViewGatewayOutcome {
   // before it returned, aborted, or faulted. Deterministic for
   // the same request against the same state, so retrying does not help. The
   // error_code arm carries the SyscallErrorCode the executor reported.
-  ViewGatewayInvalidInput = 3
+  ViewGatewayInvalidInput = 3,
+
+  // Returned only by viewgateway_view_traced, by an executor that is not a
+  // local development node.
+  ViewGatewayTracingUnavailable = 4
 };
 
 union ViewGatewayResult switch (ViewGatewayOutcome outcome)
@@ -137,7 +141,8 @@ program ViewGateway
     ViewGatewayResult viewgateway_view(TransactionViewQuery) = 1;
     ViewGatewayBatchResult viewgateway_view_batch(ViewGatewayBatchQuery) = 2;
     // viewgateway_view, also returning the execution's trace. Only a local
-    // development node serves it; other executors answer PROC_UNAVAIL.
+    // development node traces; other executors answer
+    // ViewGatewayTracingUnavailable.
     ViewGatewayTracedResult viewgateway_view_traced(TransactionViewQuery) = 3;
   } = 1;
 }
