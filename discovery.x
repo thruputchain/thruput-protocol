@@ -10,6 +10,7 @@ struct BristleconeQuorumSetSnapshot {
   BristleconeQuorumSet quorum_set;
 };
 
+// #[rust(untrusted)]
 struct BristleconeSignedQuorumSetSnapshot {
   ValidatorPublicInfo signer;
   Signature signature;
@@ -21,6 +22,7 @@ struct BristleconeValidatorInfoSnapshot {
   ValidatorPublicInfo validator;
 };
 
+// #[rust(untrusted)]
 struct BristleconeSignedValidatorInfoSnapshot {
   ValidatorPublicInfo signer;
   Signature signature;
@@ -28,8 +30,8 @@ struct BristleconeSignedValidatorInfoSnapshot {
 };
 
 struct BristleconeKnownQuorumSets {
-  BristleconeSignedQuorumSetSnapshot quorum_set_snapshots<>;
-  BristleconeSignedValidatorInfoSnapshot validator_snapshots<>;
+  BristleconeSignedQuorumSetSnapshot quorum_set_snapshots<>; // #[rust(untrusted)]
+  BristleconeSignedValidatorInfoSnapshot validator_snapshots<>; // #[rust(untrusted)]
 };
 
 program Discovery
