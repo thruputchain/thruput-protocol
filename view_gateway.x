@@ -20,6 +20,9 @@ struct ViewGatewayPayload {
   InvocationFrameOutput output;
   GasAmount gas_consumed;
   TxEmittedEvent events<>;
+  // Full trace of this execution, set only by a local development node. Only
+  // the executor fills it, so its recursion through child_trace is trusted.
+  InvocationFrameTrace *trace;
 };
 
 enum ViewGatewayOutcome {
@@ -39,11 +42,7 @@ enum ViewGatewayOutcome {
   // before it returned, aborted, or faulted. Deterministic for
   // the same request against the same state, so retrying does not help. The
   // error_code arm carries the SyscallErrorCode the executor reported.
-  ViewGatewayInvalidInput = 3,
-
-  // Returned only by viewgateway_view_traced, by an executor that is not a
-  // local development node.
-  ViewGatewayTracingUnavailable = 4
+  ViewGatewayInvalidInput = 3
 };
 
 union ViewGatewayResult switch (ViewGatewayOutcome outcome)
@@ -115,23 +114,6 @@ default:
   void;
 };
 
-// The view's payload and the full trace of its execution. Only the executor
-// fills the trace, so its recursion through child_trace is trusted output.
-struct ViewGatewayTracedPayload {
-  ViewGatewayPayload view;
-  InvocationFrameTrace trace;
-};
-
-union ViewGatewayTracedResult switch (ViewGatewayOutcome outcome)
-{
-case ViewGatewayOk:
-  ViewGatewayTracedPayload payload;
-case ViewGatewayInvalidInput:
-  SyscallErrorCode error_code;
-default:
-  void;
-};
-
 // Executor-owned read-only invocation service used by public RPC gateways.
 program ViewGateway
 {
@@ -140,10 +122,6 @@ program ViewGateway
     ViewGatewayIntroOutcome viewgateway_intro(ProtocolCommit) = 0;
     ViewGatewayResult viewgateway_view(TransactionViewQuery) = 1;
     ViewGatewayBatchResult viewgateway_view_batch(ViewGatewayBatchQuery) = 2;
-    // viewgateway_view, also returning the execution's trace. Only a local
-    // development node traces; other executors answer
-    // ViewGatewayTracingUnavailable.
-    ViewGatewayTracedResult viewgateway_view_traced(TransactionViewQuery) = 3;
   } = 1;
 }
 = 0x56475759;
