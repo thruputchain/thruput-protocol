@@ -81,7 +81,9 @@ incompatibly. One directive per line; `#` starts a comment:
 
 ```text
 gate operator.x
-retired 0x20000000 1
+gate program 0x4321aaaa
+retired 0x20000000 1 # no supported release calls it
+allow-versions 0x20000000 3 # v1 stays until the v0.2 clients are gone
 ```
 
 - `gate <file.x>`: a finding is gated when that file is its base or head
@@ -94,17 +96,30 @@ retired 0x20000000 1
   advisory (exit 1). Enums in a gated file are closed: a case added to an
   existing enum is a gated R4 finding. In other files an added case is not a
   finding.
-- `retired <program-number> <version-number>`: an interface version that was
-  removed on purpose. The program number is hex (`0x20000000`) or decimal. It
-  is a number, not a name, because two programs can share a short name. The R7
-  "version removed" finding for it is dropped.
+- `gate program <program-number>`: gates one program without gating the other
+  programs in its file. Findings that carry that number are gated, including a
+  renumbering to or from it.
+- Enums that a gated program reaches through its arguments and results are
+  closed too, wherever they are declared. Adding, removing, or renumbering a
+  case of one is a gated R4 finding.
+- `retired <program-number> <version-number> # <reason>`: an interface version
+  that was removed on purpose. The reason is required. The program number is
+  hex (`0x20000000`) or decimal. It is a number, not a name, because two
+  programs can share a short name. The R7 "version removed" finding for that
+  version is dropped; deleting the whole program is still reported. A retired
+  number stays reserved: declaring it again, or deleting its `retired` line,
+  is a gated R10 finding.
+- `allow-versions <program-number> <max> # <reason>`: a gated program may
+  declare at most two versions at once (N and N+1). More is a gated R9 finding
+  unless this line raises the limit. The reason is required.
 
 The tool reads `rpc-gate.txt` with git from both revisions, never from the
 working directory. Gated files are the union of the base and head `gate` lines,
 so a change cannot ungate a file by deleting `rpc-gate.txt` or its own `gate`
-line; ungating takes a separate change that lands first. `retired` lines come
-from the head only, so a change can retire a version it removes by adding the
-`retired` line itself. A file missing at a revision contributes nothing, so
+line; ungating takes a separate change that lands first. The `retired` lines
+that excuse a removal come from the head only, so a change can retire a version
+it removes by adding the `retired` line itself. The base's `retired` lines are
+read to keep their numbers reserved. A file missing at a revision contributes nothing, so
 revisions without it stay fully advisory. Any other git failure is an error
 (exit 2).
 

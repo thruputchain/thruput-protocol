@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 )
@@ -22,6 +23,9 @@ type Gate struct {
 	Programs      map[uint32]bool
 	Retired       map[uint32]map[uint32]bool
 	AllowVersions map[uint32]uint32
+	// BaseRetired holds the base revision's retirements. A retired version
+	// number stays reserved, so the head may neither reuse it nor drop the line.
+	BaseRetired map[uint32]map[uint32]bool
 }
 
 // ParseGate reads rpc-gate.txt. One directive per line; '#' starts a comment.
@@ -144,9 +148,10 @@ func loadGateAt(repo, ref string) (*Gate, error) {
 
 // LoadGate returns the gate for a comparison. Gated files are the union of the
 // base and head gates, so a change cannot ungate a file by deleting
-// rpc-gate.txt or its own `gate` line. Retired versions come from the head
-// only: adding a `retired` line in the same change is how a version is removed
-// on purpose.
+// rpc-gate.txt or its own `gate` line. The retirements that excuse a removal
+// come from the head only: adding a `retired` line in the same change is how a
+// version is removed on purpose. The base's retirements are kept in
+// BaseRetired.
 func LoadGate(repo, base, head string) (*Gate, error) {
 	bg, err := loadGateAt(repo, base)
 	if err != nil {
@@ -162,6 +167,7 @@ func LoadGate(repo, base, head string) (*Gate, error) {
 	for num := range bg.Programs {
 		hg.Programs[num] = true
 	}
+	hg.BaseRetired = bg.Retired
 	return hg, nil
 }
 
@@ -171,11 +177,11 @@ func LoadGate(repo, base, head string) (*Gate, error) {
 func ApplyGate(g *Gate, findings []Finding) []Finding {
 	var out []Finding
 	for _, f := range findings {
-		if f.ProgramNumber != nil {
-			if f.Rule == "R7" && g.Retired[*f.ProgramNumber][f.Version] {
-				continue
-			}
-			if g.Programs[*f.ProgramNumber] {
+		if f.Rule == "R7" && f.ProgramNumber != nil && f.Version != nil && g.Retired[*f.ProgramNumber][*f.Version] {
+			continue
+		}
+		for _, num := range []*uint32{f.ProgramNumber, f.NewProgramNumber} {
+			if num != nil && g.Programs[*num] {
 				f.Gated = true
 			}
 		}
@@ -194,8 +200,22 @@ func ApplyGate(g *Gate, findings []Finding) []Finding {
 // GatedCheck runs Check plus the rules that hold only for gated files, then
 // applies the gate.
 func GatedCheck(g *Gate, base, head *Model) []Finding {
+	baseReach, headReach := reachableEnums(g, base), reachableEnums(g, head)
 	findings := Check(base, head)
-	findings = append(findings, closedEnumAdditions(g, base, head)...)
+	for i, f := range findings {
+		if f.Rule != "R4" {
+			continue
+		}
+		via, reachable := headReach[f.headEnum]
+		if !reachable {
+			via, reachable = baseReach[f.baseEnum]
+		}
+		if reachable {
+			findings[i].Gated = true
+			findings[i].Detail += fmt.Sprintf(" (reachable from gated program %s)", via)
+		}
+	}
+	findings = append(findings, closedEnumAdditions(g, base, head, baseReach, headReach)...)
 	findings = append(findings, versionLifecycleFindings(g, head)...)
 	return ApplyGate(g, findings)
 }
@@ -218,11 +238,28 @@ func isProgramGated(g *Gate, p *Program) bool {
 //     concurrent version blocks unless overridden via `allow-versions`.
 func versionLifecycleFindings(g *Gate, head *Model) []Finding {
 	var out []Finding
+	for _, num := range sortedIntKeys(g.BaseRetired) {
+		for _, vn := range sortedIntKeys(g.BaseRetired[num]) {
+			if g.Retired[num][vn] {
+				continue
+			}
+			out = append(out, Finding{
+				Rule:          "R10",
+				Subject:       fmt.Sprintf("program 0x%x version %d", num, vn),
+				Detail:        fmt.Sprintf("its `retired` line was removed from %s", gateFile),
+				Remedy:        "keep the line; a retired version number stays reserved",
+				HeadOrigin:    gateFile,
+				ProgramNumber: &num,
+				Version:       &vn,
+				Gated:         true,
+			})
+		}
+	}
 	for _, pk := range sortedKeys(head.Programs) {
 		p := head.Programs[pk]
 		num := uint32(p.Number)
 		for _, vn := range sortedIntKeys(p.Versions) {
-			if g.Retired[num][uint32(vn)] {
+			if g.Retired[num][uint32(vn)] || g.BaseRetired[num][uint32(vn)] {
 				v := p.Versions[vn]
 				out = append(out, Finding{
 					Rule:          "R10",
@@ -232,7 +269,7 @@ func versionLifecycleFindings(g *Gate, head *Model) []Finding {
 					HeadOrigin:    v.Origin.Path,
 					Program:       p.Name,
 					ProgramNumber: &num,
-					Version:       uint32(vn),
+					Version:       number(vn),
 					Gated:         true,
 				})
 			}
@@ -260,6 +297,8 @@ func versionLifecycleFindings(g *Gate, head *Model) []Finding {
 	return out
 }
 
+var inlineWords = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_.:]*`)
+
 // reachableEnums returns the qualified names of every enum reachable from any
 // program declared in a gated file or listed in g.Programs.
 func reachableEnums(g *Gate, m *Model) map[string]string {
@@ -267,6 +306,14 @@ func reachableEnums(g *Gate, m *Model) map[string]string {
 	seen := map[string]bool{}
 	var visit func(ns, name, via string)
 	visit = func(ns, name, via string) {
+		// An anonymous struct or union is kept as its rendered text, so walk
+		// the type names inside it.
+		if strings.Contains(name, "{") {
+			for _, word := range inlineWords.FindAllString(name, -1) {
+				visit(ns, word, via)
+			}
+			return
+		}
 		k, ok := m.lookup(ns, name)
 		if !ok || seen[k] || !m.hasType(k) {
 			return
@@ -326,9 +373,7 @@ func reachableEnums(g *Gate, m *Model) map[string]string {
 // closed (docs/rpc-conventions.md): an old client cannot decode a new enum
 // value, so a new value needs a new program version. Elsewhere appending a case
 // is normal, so this is not part of Check.
-func closedEnumAdditions(g *Gate, base, head *Model) []Finding {
-	baseReach := reachableEnums(g, base)
-	headReach := reachableEnums(g, head)
+func closedEnumAdditions(g *Gate, base, head *Model, baseReach, headReach map[string]string) []Finding {
 	var out []Finding
 	em := stableMatches(base.Enums, head.Enums, func(d *Enum) (string, string) { return d.Name, d.Origin.Path })
 	for _, bk := range sortedKeys(em) {

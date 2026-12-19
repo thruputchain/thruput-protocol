@@ -98,7 +98,8 @@ The `.x` file keeps both version blocks.
 - Remove the older block after one release cycle in which no supported release
   calls it.
 - Removing it means listing the version as retired, in the registry and in
-  `rpc-gate.txt` (`retired <program-number> <version>`), in the same PR.
+  `rpc-gate.txt` (`retired <program-number> <version> # <reason>`), in the same
+  PR. The number is never reused and the line is never deleted.
 
 ## 4. Clients negotiate
 
@@ -132,10 +133,13 @@ How the tool applies the gate:
 - xdrcompat reads `rpc-gate.txt` at both the base and the head revision. The
   gated files are the union of both, so a PR cannot ungate a file. Ungating
   takes a separate change.
-- `retired <program-number> <version>` lines come from the head revision only.
-  The program number is hex (`0x20000000`) or decimal, not a name, because two
-  programs can share a short name. A retirement lands in the same PR that
-  removes the version block.
+- The `retired <program-number> <version> # <reason>` lines that excuse a
+  removal come from the head revision only. The program number is hex
+  (`0x20000000`) or decimal, not a name, because two programs can share a short
+  name. A retirement lands in the same PR that removes the version block. The
+  base's `retired` lines keep their numbers reserved.
+- A gated program declares at most two versions at once.
+  `allow-versions <program-number> <max> # <reason>` raises that limit.
 - Exit codes: 0 clean, 1 advisory findings only, 3 a gated finding, 2 error.
   CI fails on 2 and 3.
 
