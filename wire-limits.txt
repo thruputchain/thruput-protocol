@@ -45,10 +45,6 @@ unbounded hogd.NativeTokenAgeResults # predates the U rules
 unbounded hogd.BristleconeKnownQuorumSets.quorum_set_snapshots # predates the U rules
 unbounded hogd.BristleconeKnownQuorumSets.validator_snapshots # predates the U rules
 
-# dogwood_rpc.x
-unbounded hogd.Bytes # predates the U rules
-unbounded hogd.DogwoodReceived.payload # predates the U rules
-
 # exec_sched.x
 unbounded hogd.ExecProposeBatchResult # predates the U rules
 unbounded hogd.ExecValidateBatchResult # predates the U rules
