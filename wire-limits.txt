@@ -1,0 +1,174 @@
+# Limits on the untrusted surface: what xdrcompat's U rules exempt or add.
+# scripts/xdrcompat/README.md ("Untrusted surface") has the rules.
+#
+# Every procedure of every program, every type marked #[rust(untrusted)] (or
+# holding a marked field or arm), and every root below is untrusted input. On
+# it, every <> needs a bound (U1), and no type may be recursive (U2).
+#
+#   trusted <program-number> # <reason>   a program only trusted daemons call
+#   root <type> # <reason>                a type decoded outside any procedure
+#   unbounded <declaration> # <reason>    a <> exempted from U1
+#   recursive <type> # <reason>           a type exempted from U2
+#
+# An exemption (trusted, unbounded, recursive) holds only once it is on the
+# base branch, so the change that needs one cannot grant it to itself: add it
+# in a change of its own. A change that bounds or removes an exempted
+# declaration deletes its line (U3).
+
+# Unbounded when the U rules arrived. Bound each one, and delete its line.
+
+# auth_rpc.x
+unbounded hogd.AuthErrorCodeBatch # predates the U rules
+unbounded hogd.DBAuthResultBatch # predates the U rules
+unbounded hogd.KeyChangeChunk.changes # predates the U rules
+unbounded hogd.MempoolAuthIntroSuccess.shards # predates the U rules
+
+# bristlecone.x
+unbounded bristlecone.BristleconeEnvelopes # predates the U rules
+unbounded bristlecone.BristleconeQuorumSet.inner_sets # predates the U rules
+unbounded bristlecone.BristleconeQuorumSet.parties # predates the U rules
+unbounded bristlecone.BristleconeValue # predates the U rules
+
+# catchup.x
+unbounded hogd.CatchupBlocksRequest.spans # predates the U rules
+unbounded hogd.CatchupBlocksResult.blocks # predates the U rules
+
+# contract.x
+unbounded hogd.ContractBlob.data # predates the U rules
+
+# contract_spec.x
+unbounded hogd.ContractNamedType.args # predates the U rules
+unbounded hogd.ContractSpecString # predates the U rules
+unbounded hogd.ContractType.any_of # predates the U rules
+unbounded hogd.ContractType.tuple # predates the U rules
+
+# db_conflict.x
+unbounded hogd.DbConflictResult.conflicts # predates the U rules
+
+# db_gateway.x
+unbounded hogd.AddressAndKeyBatch # predates the U rules
+unbounded hogd.DbGatewayContractResult.contract_xdr # predates the U rules
+unbounded hogd.DbGatewayItemBatch # predates the U rules
+
+# db_sched.x
+unbounded hogd.DbAddressAuthDataBatchResult.address_auth_data_batch # predates the U rules
+unbounded hogd.NativeTokenAgeBatch # predates the U rules
+unbounded hogd.NativeTokenAgeResults # predates the U rules
+
+# discovery.x
+unbounded hogd.BristleconeKnownQuorumSets.quorum_set_snapshots # predates the U rules
+unbounded hogd.BristleconeKnownQuorumSets.validator_snapshots # predates the U rules
+
+# dogwood_rpc.x
+unbounded hogd.Bytes # predates the U rules
+unbounded hogd.DogwoodReceived.payload # predates the U rules
+
+# exec_sched.x
+unbounded hogd.ExecProposeBatchResult # predates the U rules
+unbounded hogd.ExecValidateBatchResult # predates the U rules
+
+# executor_to_db_rpc.x
+unbounded hogd.NewContractBatch # predates the U rules
+unbounded hogd.StorageDeltaBatch # predates the U rules
+
+# indexer.x
+unbounded hogd.EventTopicFilter.topic0 # predates the U rules
+unbounded hogd.EventTopicFilter.topic1 # predates the U rules
+unbounded hogd.EventTopicFilter.topic2 # predates the U rules
+unbounded hogd.IdentifiedEventBatch # predates the U rules
+unbounded hogd.TransactionRefBatch # predates the U rules
+unbounded hogd.TxEventLogBatch # predates the U rules
+unbounded hogd.TxInfoBatch # predates the U rules
+
+# loadgen.x
+unbounded hogd.InitializationBlock # predates the U rules
+unbounded hogd.LoadgenSuccessResult.initialization_txs # predates the U rules
+
+# network_config.x
+unbounded hogd.NetworkConfigV0.params # predates the U rules
+
+# outbound_queue.x
+unbounded hogd.OutboundMessageBatch # predates the U rules
+
+# parallel.x
+unbounded hogd.ParallelBatch.segment_bytes # predates the U rules
+unbounded hogd.ParallelBatch.segment_tokens # predates the U rules
+unbounded hogd.ParallelBatch.xdr # predates the U rules
+
+# repair.x
+unbounded hogd.MissingBlocks.spans # predates the U rules
+unbounded hogd.MissingTxs.signed_tx_hashes # predates the U rules
+unbounded hogd.RepairedBlocks.blocks # predates the U rules
+unbounded hogd.RepairedSlot.slot_messages # predates the U rules
+unbounded hogd.RepairedTxs.txs # predates the U rules
+unbounded hogd.SlotMessage # predates the U rules
+
+# repair_deprecated.x
+unbounded hogd.MissingTransactions.signed_tx_hashes # predates the U rules
+unbounded hogd.RepairedTransactions.transactions # predates the U rules
+
+# retrocausal_queue.x
+unbounded hogd.RetrocausalQueueBlock.entries # predates the U rules
+
+# rpc_types.x
+unbounded hogd.ContractAddressBatch # predates the U rules
+
+# sched_coord.x
+unbounded hogd.SchedulerTransactionOutcomeBatch # predates the U rules
+unbounded hogd.SchedulerValidationResult.missing_signed_tx_hashes # predates the U rules
+
+# sched_db.x
+unbounded hogd.NativeTokensTransferredChunk.deltas # predates the U rules
+
+# sched_exec.x
+unbounded hogd.IntroExecResult.shards # predates the U rules
+
+# sched_gateway.x
+unbounded hogd.SchedGatewaySubmitOutcomeBatch # predates the U rules
+
+# scp.x
+unbounded hogd.SCPEnvelopes # predates the U rules
+unbounded hogd.SCPQuorumSet.inner_sets # predates the U rules
+unbounded hogd.SCPQuorumSet.validators # predates the U rules
+unbounded hogd.SCPStatementNominate.accepted # predates the U rules
+unbounded hogd.SCPStatementNominate.votes # predates the U rules
+unbounded hogd.SCPValue # predates the U rules
+unbounded hogd.SCPValues # predates the U rules
+
+# test_rpc.x
+unbounded Data # predates the U rules
+
+# transaction.x
+unbounded hogd.Calldata # predates the U rules
+unbounded hogd.NondeterministicProposalData.nondeterministic_bits # predates the U rules
+unbounded hogd.OptSignedTransactionBatch # predates the U rules
+unbounded hogd.ProposedTransactionBatch # predates the U rules
+unbounded hogd.ReturnBuffer # predates the U rules
+unbounded hogd.SignedTransaction.signatures # predates the U rules
+unbounded hogd.SignedTransactionBatch # predates the U rules
+unbounded hogd.SignedTransactionHashBatch # predates the U rules
+unbounded hogd.Transaction.contracts_to_deploy # predates the U rules
+unbounded hogd.TransactionHashBatch # predates the U rules
+
+# view.x
+unbounded hogd.SerializedAuthToken.bytes # predates the U rules
+unbounded hogd.TransactionViewQuery.forwarded_tokens # predates the U rules
+unbounded hogd.TransactionViewResult.events # predates the U rules
+unbounded hogd.TransactionViewResult.outbound_messages # predates the U rules
+
+# view_gateway.x
+unbounded hogd.ViewGatewayBatchPayload.results # predates the U rules
+unbounded hogd.ViewGatewayBatchQuery.calls # predates the U rules
+unbounded hogd.ViewGatewayPayload.events # predates the U rules
+
+# wallet.x
+unbounded hogd.WalletAck.transaction_acks # predates the U rules
+unbounded hogd.WalletSubmit.signed_transactions # predates the U rules
+
+# Recursive when the U rules arrived. Give each fixed nesting, and delete its lines.
+recursive bristlecone.BristleconeQuorumSet # predates the U rules
+recursive hogd.ContractArrayType # predates the U rules
+recursive hogd.ContractNamedType # predates the U rules
+recursive hogd.ContractType # predates the U rules
+recursive hogd.ContractVectorType # predates the U rules
+recursive hogd.SCPQuorumSet # predates the U rules
