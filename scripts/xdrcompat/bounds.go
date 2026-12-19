@@ -223,27 +223,102 @@ func (s *wireSurface) spec(ns string, t TypeSpec, at, from, root, origin string)
 	if inlineAggregate(t.Base) {
 		// The parser keeps an inline aggregate as text. Its `<>`s belong to
 		// this declaration, and the types it names are walked from here.
-		toks := tokenize(t.Base)
-		for i, tok := range toks {
-			if tok == "<" {
-				bound := ""
-				if i+2 < len(toks) && toks[i+2] == ">" {
-					bound = toks[i+1]
-				}
-				if bound != "" || (i+1 < len(toks) && toks[i+1] == ">") {
-					if s.unbounded(ns, bound) {
-						s.site(at, t.String(), origin, root)
-					}
-				}
-			}
-			if k, ok := s.m.lookup(ns, tok); ok && s.m.hasType(k) {
-				s.follow(from, k, root)
-			}
-		}
+		w := &inlineWalker{toks: tokenize(t.Base)}
+		s.inlineSpec(w, ns, at, from, root, origin, t.String())
 		return
 	}
 	if k, ok := s.m.lookup(ns, t.Base); ok && s.m.hasType(k) {
 		s.follow(from, k, root)
+	}
+}
+
+// inlineWalker reads an inline aggregate as parseTypeOrInline writes it:
+// `struct{T;T}`, `union<D>{L|L=>T,default=>T}` and `enum{N=V}`, where each T
+// is a type with its `*` and suffix, and may itself be inline.
+type inlineWalker struct {
+	toks []string
+	i    int
+}
+
+func (w *inlineWalker) peek(n int) string {
+	if w.i+n < len(w.toks) {
+		return w.toks[w.i+n]
+	}
+	return ""
+}
+
+func (w *inlineWalker) next() string {
+	t := w.peek(0)
+	if t != "" {
+		w.i++
+	}
+	return t
+}
+
+// inlineSpec walks one type of an inline aggregate. Only type positions name
+// types: case labels, enum cases and bounds are values, even when a type in
+// another namespace has the same short name.
+func (s *wireSurface) inlineSpec(w *inlineWalker, ns, at, from, root, origin, decl string) {
+	switch w.peek(0) {
+	case "":
+		return
+	case "struct":
+		w.next()
+		w.next() // {
+		for w.peek(0) != "" && w.peek(0) != "}" {
+			s.inlineSpec(w, ns, at, from, root, origin, decl)
+			if w.peek(0) == ";" {
+				w.next()
+			}
+		}
+		w.next() // }
+	case "union":
+		w.next()
+		w.next() // <
+		s.inlineSpec(w, ns, at, from, root, origin, decl)
+		w.next() // >
+		w.next() // {
+		for w.peek(0) != "" && w.peek(0) != "}" {
+			for w.peek(0) != "" && !(w.peek(0) == "=" && w.peek(1) == ">") {
+				w.next() // a label, `|` or `default`
+			}
+			w.next() // =
+			w.next() // >
+			s.inlineSpec(w, ns, at, from, root, origin, decl)
+			if w.peek(0) == "," {
+				w.next()
+			}
+		}
+		w.next() // }
+	case "enum":
+		for w.peek(0) != "" && w.next() != "}" {
+		}
+	default:
+		if typeWords[w.peek(0)] {
+			for typeWords[w.peek(0)] {
+				w.next()
+			}
+		} else if k, ok := s.m.lookup(ns, w.next()); ok && s.m.hasType(k) {
+			s.follow(from, k, root)
+		}
+	}
+	if w.peek(0) == "*" {
+		w.next()
+	}
+	switch w.peek(0) {
+	case "<":
+		w.next()
+		bound := ""
+		for w.peek(0) != "" && w.peek(0) != ">" {
+			bound += w.next()
+		}
+		w.next() // >
+		if s.unbounded(ns, bound) {
+			s.site(at, decl, origin, root)
+		}
+	case "[":
+		for w.peek(0) != "" && w.next() != "]" {
+		}
 	}
 }
 

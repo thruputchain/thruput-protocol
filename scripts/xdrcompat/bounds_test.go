@@ -194,10 +194,14 @@ func TestStaleExemptions(t *testing.T) {
 func TestInlineAggregatesAreWalked(t *testing.T) {
 	src := `
 struct Inner { opaque data<>; };
-struct Outer { struct { Inner inner; string label<>; int count; } nested; };
+struct Arm { opaque data<>; };
+struct Outer {
+  struct { Inner inner; string label<>; int count; } nested;
+  union switch (int kind) { case 0: Arm arm; case 1: opaque raw<>; default: void; } choice;
+};
 program Svc { version Svc1 { void svc_put(Outer) = 1; } = 1; } = 0x20000001;
 `
-	only(t, uFindings(t, src, src, "", "", false), "U1", "Inner.data", "Outer.nested")
+	only(t, uFindings(t, src, src, "", "", false), "U1", "Arm.data", "Inner.data", "Outer.choice", "Outer.nested")
 }
 
 func TestParseWireLimitsRejects(t *testing.T) {
@@ -218,4 +222,27 @@ func TestParseWireLimitsRejects(t *testing.T) {
 	if l.Trusted[0x7ee79998] != "scheduler <-> DB, localhost" || l.Unbounded["A.b"] != "why" {
 		t.Fatalf("%+v", l)
 	}
+}
+
+// Inside an inline aggregate only type positions name types: a case label,
+// an enum case or a bound constant that shares a type's short name in
+// another namespace is not that type.
+func TestInlineAggregateLabelsAreNotTypes(t *testing.T) {
+	src := `
+namespace a {
+struct Payload { opaque data<>; };
+struct Limit { opaque data<>; };
+struct Color { opaque data<>; };
+}
+namespace b {
+const Payload = 1;
+const Limit = 8;
+struct Holder {
+  union switch (int kind) { case Payload: opaque bounded<Limit>; } choice;
+  enum { Color = 2 } shade;
+};
+program Svc { version Svc1 { void svc_put(Holder) = 1; } = 1; } = 0x20000001;
+}
+`
+	only(t, uFindings(t, src, src, "", "", true), "U1")
 }
