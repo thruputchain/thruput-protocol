@@ -104,7 +104,7 @@ typedef BristleconeQuorumSet *BristleconeOptQuorumSet;
 // An envelope as a validator keeps it in its own consensus snapshot: with
 // the quorum set its vote names by hash. A proposal names none.
 struct BristleconeStoredEnvelope {
-  BristleconeEnvelope envelope;
+  BristleconeEnvelope envelope; // #[rust(untrusted)]
   BristleconeOptQuorumSet quorum_set;
 };
 
