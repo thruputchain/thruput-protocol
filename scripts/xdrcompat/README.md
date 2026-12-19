@@ -69,7 +69,7 @@ not currently tracked.
 
 The tool exits 0 when clean, 1 for advisory findings only, 3 when any finding
 is gated, and 2 when it cannot load or parse either revision (or read the gate
-file). CI keeps exit 1 advisory but fails on exits 2 and 3.
+file or `wire-limits.txt`). CI keeps exit 1 advisory but fails on exits 2 and 3.
 Pull requests compare their merge base with the exact PR head. Pushes compare
 the event's before/after commits; an initial push uses Git's empty tree so the
 whole pushed history is represented.
@@ -107,6 +107,83 @@ from the head only, so a change can retire a version it removes by adding the
 `retired` line itself. A file missing at a revision contributes nothing, so
 revisions without it stay fully advisory. Any other git failure is an error
 (exit 2).
+
+## Untrusted surface
+
+R1-R8 compare two revisions. The U rules read the head alone. Every
+variable-length declaration that untrusted input reaches must have a bound,
+and no type it reaches may be recursive. A decoder allocates whatever length
+an unbounded `<>` claims, and recurses as deep as a recursive value nests.
+On input from peers and clients, either one can crash the receiver.
+
+**The surface** is everything reachable from:
+
+- the arguments and results of every procedure of every program, unless the
+  program is declared `trusted`. A new program is on the surface until someone
+  decides otherwise;
+- every struct, union or typedef marked `#[rust(untrusted)]`, or holding a
+  field or arm so marked. These are types decoded from untrusted bytes, some
+  outside any procedure (a multiplex message, a slot message);
+- every `root` in `wire-limits.txt`.
+
+**The rules:**
+
+- **U1**: a `<>` with no bound, or with a bound of at least 2^32-1, on the
+  surface. The finding names the declaration and says how untrusted input
+  reaches it. Remedy: a bound that the largest valid message fits.
+- **U2**: a recursive type on the surface: a struct, union or typedef that
+  reaches itself, directly or through other types, by value, array or
+  pointer. Remedy: fixed nesting, or a pre-order list with counts, as in
+  #319.
+- **U3**: an exemption in `wire-limits.txt` that holds nothing: its
+  declaration is bounded or gone, its cycle is broken, its program is gone,
+  or its root names no type.
+
+**`wire-limits.txt`** at the repository root holds one directive per line,
+each with a reason. A directive without one is a load error (exit 2).
+
+```text
+trusted 0x7ee79998 # scheduler <-> DB, localhost only
+root hogd.Frame # decoded from stream frames
+unbounded hogd.ContractBlob.data # contract code; kDefaultMaxContractSizeBytes is checked after decode
+recursive hogd.Expr # bounded by kMaxExprDepth before decode
+```
+
+- Declarations are named where they are declared:
+  - `<type>.<field>` for a struct field or union arm;
+  - `<typedef>` for a typedef;
+  - `<program>.<version>.<procedure>.arg<N>` or `.result` for a procedure.
+
+  Types are qualified by namespace (`hogd.SlotMessage`). U1 findings print
+  the name to use.
+- A `recursive` exemption must name every type in the cycle. A type that
+  joins an exempted cycle is a new finding.
+
+**What makes these rules hard to dodge.** The tool reads `wire-limits.txt`
+from both revisions with git:
+
+- **An exemption needs a change of its own.** An exemption (`trusted`,
+  `unbounded`, `recursive`) holds only when both the base and the head list
+  it. The change that adds an unbounded declaration cannot also exempt it:
+  the exemption lands first, on its own, and is reviewed as such. A change can
+  delete an exemption, and then the declaration must be bounded in the same
+  change.
+- **Removing a root needs a change of its own.** A root holds when either
+  revision lists it, so a change can add a root but cannot drop one.
+- **A fix has to delete its exemption.** A change that bounds or removes an
+  exempted declaration must also delete its line: a U3 finding, gated. A stale
+  line left in place would silently exempt a later regression. A line that
+  was already stale before the change is reported but not gated, so it does
+  not block unrelated work.
+- **The findings fail CI.** Once the base has `wire-limits.txt`, every U
+  finding is gated (exit 3), whatever file it is in. Until then the head's
+  file holds and the findings are advisory, which is how the file was
+  introduced.
+
+The file starts with every unbounded declaration and recursive type on the
+surface when the rules arrived, under "predates the U rules". That section is
+the work list: bound a declaration and delete its line. Nothing should be
+added to it.
 
 ## Reporting
 
