@@ -645,7 +645,7 @@ func TestGateDropsRetiredVersion(t *testing.T) {
 		t.Fatalf("retired version must be dropped: %#v", got)
 	}
 	got := ApplyGate(mustGate(t, "gate operator.x\n"), Check(base, head))
-	if len(got) != 1 || got[0].Rule != "R7" || got[0].Program != "Operator" || got[0].ProgramNumber != 0x20000000 || got[0].Version != 1 || !got[0].Gated {
+	if len(got) != 1 || got[0].Rule != "R7" || got[0].Program != "Operator" || got[0].ProgramNumber == nil || *got[0].ProgramNumber != 0x20000000 || got[0].Version != 1 || !got[0].Gated {
 		t.Fatalf("want one gated R7 for Operator 1: %#v", got)
 	}
 }
@@ -846,7 +846,7 @@ func TestRetirementIsKeyedByProgramNumber(t *testing.T) {
 		"b.x": "namespace B { program P { version P2 { void ping(void)=1; }=2; }=0x20000002; }",
 	})
 	got := ApplyGate(mustGate(t, "gate a.x\ngate b.x\nretired 0x20000001 1 # drained\n"), Check(base, head))
-	if len(got) != 1 || got[0].ProgramNumber != 0x20000002 || !got[0].Gated {
+	if len(got) != 1 || got[0].ProgramNumber == nil || *got[0].ProgramNumber != 0x20000002 || !got[0].Gated {
 		t.Fatalf("retiring A's version must leave B's finding: %#v", got)
 	}
 }

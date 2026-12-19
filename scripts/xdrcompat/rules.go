@@ -13,14 +13,19 @@ type Finding struct {
 	Remedy     string `json:"remedy"`
 	BaseOrigin string `json:"base_origin,omitempty"`
 	HeadOrigin string `json:"head_origin,omitempty"`
-	// Program, ProgramNumber and Version identify a removed interface version
-	// (R7 only). Retirement is keyed by ProgramNumber, because two programs may
-	// share a short name.
-	Program       string `json:"program,omitempty"`
-	ProgramNumber uint32 `json:"program_number,omitempty"`
-	Version       uint32 `json:"version,omitempty"`
+	// Program, ProgramNumber and Version identify the program a finding is
+	// about. ProgramNumber is nil for findings about a type. Retirement is keyed
+	// by ProgramNumber, because two programs may share a short name.
+	Program       string  `json:"program,omitempty"`
+	ProgramNumber *uint32 `json:"program_number,omitempty"`
+	Version       uint32  `json:"version,omitempty"`
 	// Gated is set by ApplyGate for findings that involve a gated file.
 	Gated bool `json:"gated,omitempty"`
+}
+
+func programNumber(n int) *uint32 {
+	num := uint32(n)
+	return &num
 }
 
 func (f Finding) Render() string {
@@ -170,7 +175,7 @@ func Check(base, head *Model) []Finding {
 	for _, num := range sortedIntKeys(hbn) {
 		added := difference(hbn[num], bbn[num])
 		if len(hbn[num]) > 1 && len(added) > 0 {
-			out = append(out, Finding{Rule: "R8", Subject: fmt.Sprintf("program number 0x%x", num), Detail: "new owner(s) " + strings.Join(added, ", ") + " make the owner set: " + strings.Join(sortedKeys(hbn[num]), ", "), Remedy: "program numbers identify a service on the wire; allocate a distinct number (two versions of one program may share it)", HeadOrigin: programOrigins(head, sortedKeys(hbn[num])), ProgramNumber: uint32(num)})
+			out = append(out, Finding{Rule: "R8", Subject: fmt.Sprintf("program number 0x%x", num), Detail: "new owner(s) " + strings.Join(added, ", ") + " make the owner set: " + strings.Join(sortedKeys(hbn[num]), ", "), Remedy: "program numbers identify a service on the wire; allocate a distinct number (two versions of one program may share it)", HeadOrigin: programOrigins(head, sortedKeys(hbn[num])), ProgramNumber: programNumber(num)})
 		}
 	}
 
@@ -179,37 +184,37 @@ func Check(base, head *Model) []Finding {
 		p := base.Programs[bk]
 		hk, ok := pm[bk]
 		if !ok {
-			out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("program %s (0x%x)", p.Name, p.Number), Detail: "program was deleted outright", Remedy: "deprecate across a release before removing; peers still call it", BaseOrigin: allOrigins(p), Program: p.Name, ProgramNumber: uint32(p.Number)})
+			out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("program %s (0x%x)", p.Name, p.Number), Detail: "program was deleted outright", Remedy: "deprecate across a release before removing; peers still call it", BaseOrigin: allOrigins(p), Program: p.Name, ProgramNumber: programNumber(p.Number)})
 			continue
 		}
 		np := head.Programs[hk]
 		if np.Number != p.Number {
-			out = append(out, Finding{Rule: "R8", Subject: "program " + p.Name, Detail: fmt.Sprintf("renumbered 0x%x -> 0x%x", p.Number, np.Number), Remedy: "program numbers are permanent; peers dial the old number", BaseOrigin: allOrigins(p), HeadOrigin: allOrigins(np), Program: p.Name, ProgramNumber: uint32(p.Number)})
+			out = append(out, Finding{Rule: "R8", Subject: "program " + p.Name, Detail: fmt.Sprintf("renumbered 0x%x -> 0x%x", p.Number, np.Number), Remedy: "program numbers are permanent; peers dial the old number", BaseOrigin: allOrigins(p), HeadOrigin: allOrigins(np), Program: p.Name, ProgramNumber: programNumber(p.Number)})
 		}
 		for _, vn := range sortedIntKeys(p.Versions) {
 			v := p.Versions[vn]
 			nv, ok := np.Versions[vn]
 			if !ok {
-				out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("%s version %s (=%d)", p.Name, v.Name, vn), Detail: "interface version was removed", Remedy: "serve version N alongside N+1 until peers have migrated", BaseOrigin: v.Origin.Path, Program: p.Name, ProgramNumber: uint32(p.Number), Version: uint32(vn)})
+				out = append(out, Finding{Rule: "R7", Subject: fmt.Sprintf("%s version %s (=%d)", p.Name, v.Name, vn), Detail: "interface version was removed", Remedy: "serve version N alongside N+1 until peers have migrated", BaseOrigin: v.Origin.Path, Program: p.Name, ProgramNumber: programNumber(p.Number), Version: uint32(vn)})
 				continue
 			}
 			for _, pn := range sortedIntKeys(v.Procs) {
 				pr := v.Procs[pn]
 				npr, ok := nv.Procs[pn]
 				if !ok {
-					out = append(out, Finding{Rule: "R2", Subject: fmt.Sprintf("%s.%s proc %d (%s)", p.Name, v.Name, pn, pr.Name), Detail: "procedure number was removed", Remedy: "leave retired numbers reserved; never reuse them", BaseOrigin: pr.Origin.Path, Program: p.Name, ProgramNumber: uint32(p.Number), Version: uint32(vn)})
+					out = append(out, Finding{Rule: "R2", Subject: fmt.Sprintf("%s.%s proc %d (%s)", p.Name, v.Name, pn, pr.Name), Detail: "procedure number was removed", Remedy: "leave retired numbers reserved; never reuse them", BaseOrigin: pr.Origin.Path, Program: p.Name, ProgramNumber: programNumber(p.Number), Version: uint32(vn)})
 					continue
 				}
 				switch {
 				case npr.Name != pr.Name:
-					out = append(out, Finding{Rule: "R2", Subject: fmt.Sprintf("%s.%s proc %d", p.Name, v.Name, pn), Detail: fmt.Sprintf("number reused: %s -> %s", pr.Name, npr.Name), Remedy: "allocate a new procedure number instead", BaseOrigin: pr.Origin.Path, HeadOrigin: npr.Origin.Path, Program: p.Name, ProgramNumber: uint32(p.Number), Version: uint32(vn)})
+					out = append(out, Finding{Rule: "R2", Subject: fmt.Sprintf("%s.%s proc %d", p.Name, v.Name, pn), Detail: fmt.Sprintf("number reused: %s -> %s", pr.Name, npr.Name), Remedy: "allocate a new procedure number instead", BaseOrigin: pr.Origin.Path, HeadOrigin: npr.Origin.Path, Program: p.Name, ProgramNumber: programNumber(p.Number), Version: uint32(vn)})
 				case base.procWireSignature(pr, p.Namespace) != head.procWireSignature(npr, np.Namespace):
 					oldSignature, newSignature := pr.Signature(), npr.Signature()
 					if oldSignature == newSignature {
 						oldSignature = base.resolvedProcSignature(pr, p.Namespace)
 						newSignature = head.resolvedProcSignature(npr, np.Namespace)
 					}
-					out = append(out, Finding{Rule: "R1", Subject: fmt.Sprintf("%s.%s proc %d (%s)", p.Name, v.Name, pn, pr.Name), Detail: fmt.Sprintf("signature changed\n         was: %s\n         now: %s", oldSignature, newSignature), Remedy: fmt.Sprintf("same number with a new layout is a SILENT break. Add a new procedure number, or declare %s version %d (R6).", p.Name, vn+1), BaseOrigin: pr.Origin.Path, HeadOrigin: npr.Origin.Path, Program: p.Name, ProgramNumber: uint32(p.Number), Version: uint32(vn)})
+					out = append(out, Finding{Rule: "R1", Subject: fmt.Sprintf("%s.%s proc %d (%s)", p.Name, v.Name, pn, pr.Name), Detail: fmt.Sprintf("signature changed\n         was: %s\n         now: %s", oldSignature, newSignature), Remedy: fmt.Sprintf("same number with a new layout is a SILENT break. Add a new procedure number, or declare %s version %d (R6).", p.Name, vn+1), BaseOrigin: pr.Origin.Path, HeadOrigin: npr.Origin.Path, Program: p.Name, ProgramNumber: programNumber(p.Number), Version: uint32(vn)})
 				}
 			}
 		}

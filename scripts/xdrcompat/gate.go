@@ -171,11 +171,13 @@ func LoadGate(repo, base, head string) (*Gate, error) {
 func ApplyGate(g *Gate, findings []Finding) []Finding {
 	var out []Finding
 	for _, f := range findings {
-		if f.Rule == "R7" && g.Retired[f.ProgramNumber][f.Version] {
-			continue
-		}
-		if f.ProgramNumber != 0 && g.Programs[f.ProgramNumber] {
-			f.Gated = true
+		if f.ProgramNumber != nil {
+			if f.Rule == "R7" && g.Retired[*f.ProgramNumber][f.Version] {
+				continue
+			}
+			if g.Programs[*f.ProgramNumber] {
+				f.Gated = true
+			}
 		}
 		for _, origin := range []string{f.BaseOrigin, f.HeadOrigin} {
 			for _, path := range strings.Split(origin, ", ") {
@@ -229,7 +231,7 @@ func versionLifecycleFindings(g *Gate, head *Model) []Finding {
 					Remedy:        "allocate a new version number instead of reusing a retired one",
 					HeadOrigin:    v.Origin.Path,
 					Program:       p.Name,
-					ProgramNumber: num,
+					ProgramNumber: &num,
 					Version:       uint32(vn),
 					Gated:         true,
 				})
@@ -250,7 +252,7 @@ func versionLifecycleFindings(g *Gate, head *Model) []Finding {
 				Remedy:        fmt.Sprintf("retire the oldest version via `retired 0x%x <ver> # <reason>`, or add `allow-versions 0x%x %d # <reason>` to %s", num, num, len(p.Versions), gateFile),
 				HeadOrigin:    allOrigins(p),
 				Program:       p.Name,
-				ProgramNumber: num,
+				ProgramNumber: &num,
 				Gated:         true,
 			})
 		}
@@ -333,11 +335,11 @@ func closedEnumAdditions(g *Gate, base, head *Model) []Finding {
 		hk := em[bk]
 		a, b := base.Enums[bk], head.Enums[hk]
 		direct := g.Files[a.Origin.Path] || g.Files[b.Origin.Path]
-		via := headReach[hk]
-		if via == "" {
-			via = baseReach[bk]
+		via, reachable := headReach[hk]
+		if !reachable {
+			via, reachable = baseReach[bk]
 		}
-		if !direct && via == "" {
+		if !direct && !reachable {
 			continue
 		}
 		for _, c := range sortedKeys(b.Cases) {
