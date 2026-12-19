@@ -121,7 +121,6 @@ func qualify(ns, name string) string {
 
 var (
 	blockComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	lineComment  = regexp.MustCompile(`//[^\n]*`)
 	passthrough  = regexp.MustCompile(`(?m)^%[^\n]*$`)
 	tokenPattern = regexp.MustCompile(`[A-Za-z_][A-Za-z_0-9]*|0[xX][0-9a-fA-F]+|-?[0-9][0-9']*|[{}();=,<>&|+\-/\[\]*:]`)
 	identStart   = regexp.MustCompile(`^[A-Za-z_]`)
@@ -136,10 +135,8 @@ func tokenize(src string) []string {
 // type only as `xdrs::Untrusted` (thruput-xdr-codegen).
 var untrustedMarker = regexp.MustCompile(`#\[rust\(untrusted\)\]`)
 
-// marker is an untrusted marker's place in the token stream: at is the index
-// of the first token after its comment. A trailing marker shares its line
-// with code, whose last token is at at-1; a leading marker has a line of its
-// own and precedes the declaration or field it marks.
+// marker is an untrusted marker: at is the index of the first token after its
+// comment, and trailing means code precedes it on its line.
 type marker struct {
 	at       int
 	trailing bool
@@ -398,11 +395,8 @@ type declSpan struct {
 	start, end int
 }
 
-// markedDecl is the struct, union or typedef an untrusted marker belongs to:
-// the one whose tokens hold the marker's line (a field or arm marker marks its
-// container, and a trailing marker on a typedef marks the typedef), else, for
-// a leading marker, the declaration that starts right after it. Markers on
-// anything else (enums, constants, programs) mark nothing.
+// markedDecl returns the struct, union or typedef whose tokens hold the
+// marker's position, or "" for a marker on anything else.
 func (p *parser) markedDecl(mk marker) string {
 	pos := mk.at
 	if mk.trailing {

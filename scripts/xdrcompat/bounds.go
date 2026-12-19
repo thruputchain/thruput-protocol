@@ -7,13 +7,8 @@ import (
 	"strings"
 )
 
-// The U rules hold the untrusted surface to two limits that XDR itself does
-// not impose: every variable-length declaration has a bound, and no type is
-// recursive. A decoder allocates what an unbounded length claims and recurses
-// as deep as a recursive value nests, so on input from untrusted peers or
-// clients either is a crash waiting for a message (WIRE-AUDIT.md in the
-// coordinator, §1). Unlike R1-R8 these rules read the head revision alone:
-// they find the hazard wherever it is, not only where a change introduced it.
+// The U rules: on the untrusted surface every `<>` has a bound and no type is
+// recursive (README.md, "Untrusted surface").
 
 // wireLimitsFile names the programs only trusted daemons call, the types
 // decoded outside any procedure, and the declarations exempted on purpose.
@@ -113,12 +108,8 @@ func LoadWireLimits(repo, base, head string) (b, h *WireLimits, enforced bool, e
 	return b, h, enforced, nil
 }
 
-// effectiveLimits is what holds for a change. An exemption (trusted,
-// unbounded, recursive) holds only when both revisions list it, so a change
-// can drop one but cannot add one for itself: an exemption takes a change of
-// its own, reviewed as such, that lands first. A root holds when either lists
-// it, so a change can add one but not drop one. Before the base has the file,
-// the head's file holds, and the findings are advisory.
+// effectiveLimits returns the limits in force: exemptions both revisions
+// list, roots either lists, or the head's file before the base has one.
 func effectiveLimits(base, head *WireLimits, enforced bool) *WireLimits {
 	if !enforced {
 		return head
@@ -155,15 +146,8 @@ type wireSite struct {
 	root   string // how untrusted input reaches it
 }
 
-// wireSurface is everything untrusted input reaches: the arguments and
-// results of every procedure of every program not trusted, every type marked
-// `#[rust(untrusted)]` (on itself or on a field or arm inside it), and every
-// root in wire-limits.txt, with all they reference.
-//
-// An unbounded declaration is named by where it is declared:
-// `<type>.<field>` for a struct field or union arm, `<typedef>` for a
-// typedef, and `<program>.<version>.<procedure>.arg<N>` or `.result` for a
-// procedure. Types are qualified by namespace, as everywhere in this tool.
+// wireSurface holds the types untrusted input reaches, the unbounded
+// declarations among them, and the references between them.
 type wireSurface struct {
 	m      *Model
 	sites  map[string]wireSite
@@ -457,11 +441,8 @@ func programNumbers(m *Model) map[uint32]bool {
 	return o
 }
 
-// CheckWireLimits applies the U rules to the head revision under the limits
-// in force (effectiveLimits). The base model only tells which stale
-// exemptions this change made stale. Once the base has wire-limits.txt, every
-// finding is gated except an exemption that was already stale before this
-// change, which should not block an unrelated one.
+// CheckWireLimits applies the U rules to the head revision; the base model
+// tells which exemptions this change made stale.
 func CheckWireLimits(base, head *WireLimits, enforced bool, baseModel, headModel *Model) []Finding {
 	l := effectiveLimits(base, head, enforced)
 	hs, unresolved := surfaceOf(headModel, l)

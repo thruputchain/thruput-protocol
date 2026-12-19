@@ -1,19 +1,5 @@
-# Limits on the untrusted surface: what xdrcompat's U rules exempt or add.
-# scripts/xdrcompat/README.md ("Untrusted surface") has the rules.
-#
-# Every procedure of every program, every type marked #[rust(untrusted)] (or
-# holding a marked field or arm), and every root below is untrusted input. On
-# it, every <> needs a bound (U1), and no type may be recursive (U2).
-#
-#   trusted <program-number> # <reason>   a program only trusted daemons call
-#   root <type> # <reason>                a type decoded outside any procedure
-#   unbounded <declaration> # <reason>    a <> exempted from U1
-#   recursive <type> # <reason>           a type exempted from U2
-#
-# An exemption (trusted, unbounded, recursive) holds only once it is on the
-# base branch, so the change that needs one cannot grant it to itself: add it
-# in a change of its own. A change that bounds or removes an exempted
-# declaration deletes its line (U3).
+# Exemptions from xdrcompat's U rules, and extra roots for them: see
+# "Untrusted surface" in scripts/xdrcompat/README.md.
 
 # Unbounded when the U rules arrived. Bound each one, and delete its line.
 
