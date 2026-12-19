@@ -179,7 +179,9 @@ enum StorageKeyType {
   /// Address metadata.
   ///
   /// Stores [`DeployedContractHash`] - metadata about the contract deployed
-  /// at this address (hash, size, type).
+  /// at this address (hash, size, type) - or, for an address deployed as a
+  /// reference, the [`AddressAndKey`] of the storage key that holds its
+  /// [`DeployedContractHash`].
   Metadata = 3,
 
   /// Replay cache for nonce tracking.

@@ -13,7 +13,8 @@ enum StorageItemType {
   kItemTypeRetrocausalQueue = 2,
   kItemTypeReplayCacheData = 3,
   kItemTypeAuthData = 4,
-  kItemTypeDeployedContractHash = 5
+  kItemTypeDeployedContractHash = 5,
+  kItemTypeContractRef = 6
 };
 
 /// The largest bytestring the wire format admits, and so the ceiling on
@@ -69,11 +70,28 @@ case kItemTypeAuthData:
   /// It cannot be stored at any other storage key.
   AddressAuthData auth_data;
 case kItemTypeDeployedContractHash:
-  /// The hash of the deployed contract for the current address.
+  /// The hash of a deployed contract.
   ///
-  /// This is the type stored at storage key type `Metadata`.
-  /// It cannot be stored at any other storage key.
+  /// At storage key type `Metadata`, this is the contract deployed at the
+  /// current address. At a `ContractData` key it is a contract slot: it names the
+  /// code that every `kItemTypeContractRef` pointing at that key runs, and it
+  /// can be rewritten or deleted like any other item at a `ContractData` key.
+  ///
+  /// It cannot be stored at any other storage key type.
   DeployedContractHash deployed_contract_hash;
+case kItemTypeContractRef:
+  /// The storage key that holds the code the current address runs.
+  ///
+  /// The address runs the contract named by the `kItemTypeDeployedContractHash`
+  /// stored at `contract_ref_target`: a contract slot at a `ContractData` key, or
+  /// another address's `Metadata`. The target is read whenever the address is
+  /// invoked, so rewriting it changes the code of every address that refers
+  /// to it. A target that holds no item, or an item of any other type
+  /// (including another `kItemTypeContractRef`), resolves to no contract.
+  ///
+  /// This is the type stored at storage key type `Metadata` for an address
+  /// deployed as a reference. It cannot be stored at any other storage key.
+  AddressAndKey contract_ref_target;
 };
 
 // #[doc(hidden)]
@@ -95,6 +113,8 @@ case kItemTypeReplayCacheData:
   void;
 case kItemTypeDeployedContractHash:
   DeployedContractHash deployed_contract_hash;
+case kItemTypeContractRef:
+  AddressAndKey contract_ref_target;
 };
 
 /// The types of changes accumulated by a transaction that will be applied to the database
