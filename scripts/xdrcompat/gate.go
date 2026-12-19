@@ -2,7 +2,7 @@ package main
 
 import (
 	"fmt"
-	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -200,7 +200,8 @@ func ApplyGate(g *Gate, findings []Finding) []Finding {
 // GatedCheck runs Check plus the rules that hold only for gated files, then
 // applies the gate.
 func GatedCheck(g *Gate, base, head *Model) []Finding {
-	baseReach, headReach := reachableEnums(g, base), reachableEnums(g, head)
+	gated := gatedProgramNumbers(g, base, head)
+	baseReach, headReach := reachableEnums(base, gated), reachableEnums(head, gated)
 	findings := Check(base, head)
 	for i, f := range findings {
 		if f.Rule != "R4" {
@@ -216,27 +217,43 @@ func GatedCheck(g *Gate, base, head *Model) []Finding {
 		}
 	}
 	findings = append(findings, closedEnumAdditions(g, base, head, baseReach, headReach)...)
-	findings = append(findings, versionLifecycleFindings(g, head)...)
+	// A changed enum already explains a changed use site, so report use sites
+	// only when nothing else does.
+	if !slices.ContainsFunc(findings, func(f Finding) bool { return f.Rule == "R4" && f.Gated }) {
+		findings = append(findings, closedEnumUseSites(base, head, gated)...)
+	}
+	findings = append(findings, versionLifecycleFindings(g, head, gated)...)
 	return ApplyGate(g, findings)
 }
 
-func isProgramGated(g *Gate, p *Program) bool {
-	if g.Programs[uint32(p.Number)] {
-		return true
+// gatedProgramNumbers returns the numbers of the programs that are listed in
+// g.Programs or declared in a gated file in any of the models. Reading the
+// base as well as the head keeps a program gated when a change moves it out of
+// a gated file.
+func gatedProgramNumbers(g *Gate, models ...*Model) map[uint32]bool {
+	gated := map[uint32]bool{}
+	for num := range g.Programs {
+		gated[num] = true
 	}
-	for _, o := range p.Origins {
-		if g.Files[o.Path] {
-			return true
+	for _, m := range models {
+		for _, p := range m.Programs {
+			for _, o := range p.Origins {
+				if g.Files[o.Path] {
+					gated[uint32(p.Number)] = true
+				}
+			}
 		}
 	}
-	return false
+	return gated
 }
 
-// versionLifecycleFindings enforces two maintenance-window guards on head:
-//  1. A version marked `retired` in rpc-gate.txt may not be re-declared.
+// versionLifecycleFindings enforces the maintenance-window guards on head:
+//  1. A version marked `retired` in rpc-gate.txt stays reserved: it may not
+//     be declared again, and its `retired` line may not be deleted.
 //  2. A gated program may carry at most defaultMaxLiveVersions (N and N+1)
 //     concurrent version blocks unless overridden via `allow-versions`.
-func versionLifecycleFindings(g *Gate, head *Model) []Finding {
+//  3. The live versions of a gated program are adjacent.
+func versionLifecycleFindings(g *Gate, head *Model, gated map[uint32]bool) []Finding {
 	var out []Finding
 	for _, num := range sortedIntKeys(g.BaseRetired) {
 		for _, vn := range sortedIntKeys(g.BaseRetired[num]) {
@@ -258,7 +275,8 @@ func versionLifecycleFindings(g *Gate, head *Model) []Finding {
 	for _, pk := range sortedKeys(head.Programs) {
 		p := head.Programs[pk]
 		num := uint32(p.Number)
-		for _, vn := range sortedIntKeys(p.Versions) {
+		versions := sortedIntKeys(p.Versions)
+		for _, vn := range versions {
 			if g.Retired[num][uint32(vn)] || g.BaseRetired[num][uint32(vn)] {
 				v := p.Versions[vn]
 				out = append(out, Finding{
@@ -274,98 +292,180 @@ func versionLifecycleFindings(g *Gate, head *Model) []Finding {
 				})
 			}
 		}
-		if !isProgramGated(g, p) {
+		if !gated[num] {
 			continue
 		}
 		limit := uint32(defaultMaxLiveVersions)
 		if override, ok := g.AllowVersions[num]; ok {
 			limit = override
 		}
-		if uint32(len(p.Versions)) > limit {
+		if uint32(len(versions)) > limit {
 			out = append(out, Finding{
 				Rule:          "R9",
 				Subject:       fmt.Sprintf("program %s (0x%x)", p.Name, num),
-				Detail:        fmt.Sprintf("has %d live versions; maximum allowed is %d (N and N+1)", len(p.Versions), limit),
-				Remedy:        fmt.Sprintf("retire the oldest version via `retired 0x%x <ver> # <reason>`, or add `allow-versions 0x%x %d # <reason>` to %s", num, num, len(p.Versions), gateFile),
+				Detail:        fmt.Sprintf("has %d live versions; maximum allowed is %d (N and N+1)", len(versions), limit),
+				Remedy:        fmt.Sprintf("retire the oldest version via `retired 0x%x <ver> # <reason>`, or add `allow-versions 0x%x %d # <reason>` to %s", num, num, len(versions), gateFile),
 				HeadOrigin:    allOrigins(p),
 				Program:       p.Name,
 				ProgramNumber: &num,
 				Gated:         true,
 			})
 		}
+		for i := 1; i < len(versions); i++ {
+			if versions[i] != versions[i-1]+1 {
+				out = append(out, Finding{
+					Rule:          "R9",
+					Subject:       fmt.Sprintf("program %s (0x%x)", p.Name, num),
+					Detail:        fmt.Sprintf("live versions %v are not adjacent", versions),
+					Remedy:        "a server offers one range low..high; keep every version in between until it is retired",
+					HeadOrigin:    allOrigins(p),
+					Program:       p.Name,
+					ProgramNumber: &num,
+					Gated:         true,
+				})
+				break
+			}
+		}
 	}
 	return out
 }
 
-var inlineWords = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_.:]*`)
-
-// reachableEnums returns the qualified names of every enum reachable from any
-// program declared in a gated file or listed in g.Programs.
-func reachableEnums(g *Gate, m *Model) map[string]string {
-	enums := map[string]string{}
+// enumsReachedFrom returns the keys of the enums that types reach, in the
+// order they are first met.
+func (m *Model) enumsReachedFrom(ns string, types []TypeSpec) []string {
+	var out []string
 	seen := map[string]bool{}
-	var visit func(ns, name, via string)
-	visit = func(ns, name, via string) {
-		// An anonymous struct or union is kept as its rendered text, so walk
-		// the type names inside it.
-		if strings.Contains(name, "{") {
-			for _, word := range inlineWords.FindAllString(name, -1) {
-				visit(ns, word, via)
-			}
-			return
+	var visit func(ns string, t TypeSpec)
+	visit = func(ns string, t TypeSpec) {
+		// An anonymous struct or union has no model entry, only its members.
+		for _, member := range t.Inline {
+			visit(ns, member)
 		}
-		k, ok := m.lookup(ns, name)
+		k, ok := m.lookup(ns, t.Base)
 		if !ok || seen[k] || !m.hasType(k) {
 			return
 		}
 		seen[k] = true
 		switch {
 		case m.Enums[k] != nil:
-			if _, exists := enums[k]; !exists {
-				enums[k] = via
-			}
+			out = append(out, k)
 		case m.Typedefs[k] != nil:
 			td := m.Typedefs[k]
-			visit(td.Namespace, td.Type.Base, via)
+			visit(td.Namespace, td.Type)
 		case m.Structs[k] != nil:
 			s := m.Structs[k]
 			for _, f := range s.Fields {
-				visit(s.Namespace, f.Type.Base, via)
+				visit(s.Namespace, f.Type)
 			}
 		case m.Unions[k] != nil:
 			u := m.Unions[k]
-			visit(u.Namespace, u.Discriminant.Type.Base, via)
+			visit(u.Namespace, u.Discriminant.Type)
 			for _, arm := range u.Arms {
-				visit(u.Namespace, arm.Field.Type.Base, via)
+				visit(u.Namespace, arm.Field.Type)
 			}
 			if u.Default != nil {
-				visit(u.Namespace, u.Default.Type.Base, via)
+				visit(u.Namespace, u.Default.Type)
 			}
 		}
 	}
+	for _, t := range types {
+		visit(ns, t)
+	}
+	return out
+}
+
+func procTypes(pr Proc) []TypeSpec {
+	return append([]TypeSpec{pr.Ret}, pr.Args...)
+}
+
+// reachableEnums maps every enum that a gated program reaches to the name of
+// the first such program.
+func reachableEnums(m *Model, gated map[uint32]bool) map[string]string {
+	enums := map[string]string{}
 	for _, pk := range sortedKeys(m.Programs) {
 		p := m.Programs[pk]
-		gated := g.Programs[uint32(p.Number)]
-		for _, o := range p.Origins {
-			if g.Files[o.Path] {
-				gated = true
-			}
-		}
-		if !gated {
+		if !gated[uint32(p.Number)] {
 			continue
 		}
 		for _, vn := range sortedIntKeys(p.Versions) {
 			v := p.Versions[vn]
 			for _, pn := range sortedIntKeys(v.Procs) {
-				pr := v.Procs[pn]
-				visit(p.Namespace, pr.Ret.Base, p.Name)
-				for _, arg := range pr.Args {
-					visit(p.Namespace, arg.Base, p.Name)
+				for _, k := range m.enumsReachedFrom(p.Namespace, procTypes(v.Procs[pn])) {
+					if _, exists := enums[k]; !exists {
+						enums[k] = p.Name
+					}
 				}
 			}
 		}
 	}
 	return enums
+}
+
+// closedValues renders the value set of each enum a procedure reaches.
+func (m *Model) closedValues(ns string, pr Proc) []string {
+	var out []string
+	for _, k := range m.enumsReachedFrom(ns, procTypes(pr)) {
+		e := m.Enums[k]
+		values := make([]string, 0, len(e.Cases))
+		for _, raw := range e.Cases {
+			values = append(values, m.constValue(e.Namespace, raw))
+		}
+		slices.Sort(values)
+		out = append(out, "{"+strings.Join(values, ",")+"}")
+	}
+	return out
+}
+
+// closedEnumUseSites reports a procedure of a gated program that keeps its
+// number but reaches different enum values, for example because its result
+// changed to another enum with more cases. Both enums are one integer on the
+// wire, so the signature check does not see it.
+func closedEnumUseSites(base, head *Model, gated map[uint32]bool) []Finding {
+	headByNumber := map[int]*Program{}
+	for _, pk := range sortedKeys(head.Programs) {
+		p := head.Programs[pk]
+		if _, exists := headByNumber[p.Number]; !exists {
+			headByNumber[p.Number] = p
+		}
+	}
+	var out []Finding
+	for _, pk := range sortedKeys(base.Programs) {
+		p := base.Programs[pk]
+		np := headByNumber[p.Number]
+		if np == nil || !gated[uint32(p.Number)] {
+			continue
+		}
+		for _, vn := range sortedIntKeys(p.Versions) {
+			v, nv := p.Versions[vn], np.Versions[vn]
+			if nv == nil {
+				continue
+			}
+			for _, pn := range sortedIntKeys(v.Procs) {
+				pr := v.Procs[pn]
+				npr, kept := nv.Procs[pn]
+				if !kept {
+					continue
+				}
+				was, now := base.closedValues(p.Namespace, pr), head.closedValues(np.Namespace, npr)
+				if slices.Equal(was, now) {
+					continue
+				}
+				out = append(out, Finding{
+					Rule:          "R4",
+					Subject:       fmt.Sprintf("%s.%s proc %d (%s)", p.Name, v.Name, pn, pr.Name),
+					Detail:        fmt.Sprintf("the enum values it carries changed\n         was: %s\n         now: %s", strings.Join(was, " "), strings.Join(now, " ")),
+					Remedy:        "enums on gated interfaces are closed; add the value in a new program version",
+					BaseOrigin:    pr.Origin.Path,
+					HeadOrigin:    npr.Origin.Path,
+					Program:       p.Name,
+					ProgramNumber: number(p.Number),
+					Version:       number(vn),
+					Gated:         true,
+				})
+			}
+		}
+	}
+	return out
 }
 
 // closedEnumAdditions reports cases added to an existing enum in a gated file

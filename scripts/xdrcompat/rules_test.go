@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1054,5 +1055,56 @@ func TestRenumberingOntoAGatedNumberIsGated(t *testing.T) {
 	got := GatedCheck(mustGate(t, "gate program 0x20000009\n"), base, head)
 	if len(got) != 1 || got[0].Rule != "R8" || !got[0].Gated {
 		t.Fatalf("want one gated R8: %#v", got)
+	}
+}
+
+func TestSwappingTheEnumAtAGatedUseSiteIsGated(t *testing.T) {
+	base := model(t, map[string]string{
+		"enums.x": "enum Outcome { OK = 0, BAD = 1 };",
+		"gw.x":    "program Gw { version Gw1 { Outcome get(void) = 1; } = 1; } = 0x20000001;",
+	})
+	head := model(t, map[string]string{
+		"enums.x": "enum Outcome { OK = 0, BAD = 1 }; enum OutcomeV2 { OK2 = 0, BAD2 = 1, WORSE2 = 2 };",
+		"gw.x":    "program Gw { version Gw1 { OutcomeV2 get(void) = 1; } = 1; } = 0x20000001;",
+	})
+	got := GatedCheck(mustGate(t, "gate program 0x20000001\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R4" || !got[0].Gated || !strings.Contains(got[0].Detail, "was: {0,1}") || !strings.Contains(got[0].Detail, "now: {0,1,2}") {
+		t.Fatalf("want one gated R4 for the use site: %#v", got)
+	}
+	if got := GatedCheck(mustGate(t, ""), base, head); len(got) != 0 {
+		t.Fatalf("an ungated program may swap enums: %#v", got)
+	}
+}
+
+func TestMovingAProgramOutOfAGatedFileKeepsItsVersionCap(t *testing.T) {
+	versions := "version Gw1 { void a(void) = 1; } = 1; version Gw2 { void a(void) = 1; } = 2;"
+	base := model(t, map[string]string{"gw.x": "program Gw { " + versions + " } = 0x20000001;"})
+	head := model(t, map[string]string{"moved.x": "program Gw { " + versions + " version Gw3 { void a(void) = 1; } = 3; } = 0x20000001;"})
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), base, head)
+	if !slices.ContainsFunc(got, func(f Finding) bool { return f.Rule == "R9" && f.Gated }) {
+		t.Fatalf("want a gated R9: %#v", got)
+	}
+}
+
+func TestLiveVersionsOfAGatedProgramAreAdjacent(t *testing.T) {
+	base := model(t, map[string]string{"gw.x": "program Gw { version Gw1 { void a(void) = 1; } = 1; } = 0x20000001;"})
+	head := model(t, map[string]string{"gw.x": "program Gw { version Gw1 { void a(void) = 1; } = 1; version Gw3 { void a(void) = 1; } = 3; } = 0x20000001;"})
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R9" || !got[0].Gated || !strings.Contains(got[0].Detail, "not adjacent") {
+		t.Fatalf("want one gated R9 for the gap: %#v", got)
+	}
+}
+
+func TestInlineLabelsAndBoundsAreNotTypeReferences(t *testing.T) {
+	files := func(limit string) map[string]string {
+		return map[string]string{
+			"other.x":  "namespace Other { enum LIMIT { " + limit + " }; }",
+			"shared.x": "const LIMIT = 4; enum Kind { A = 0 }; struct Wrap { struct { int xs[LIMIT]; } nested; union switch (Kind k) { case A: int a; } body; };",
+			"gw.x":     "program Gw { version Gw1 { Wrap get(void) = 1; } = 1; } = 0x20000001;",
+		}
+	}
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), model(t, files("X = 0")), model(t, files("X = 0, Y = 1")))
+	if len(got) != 0 {
+		t.Fatalf("an enum that only shares a name with a bound stays open: %#v", got)
 	}
 }

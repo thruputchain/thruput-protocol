@@ -101,7 +101,9 @@ allow-versions 0x20000000 3 # v1 stays until the v0.2 clients are gone
   renumbering to or from it.
 - Enums that a gated program reaches through its arguments and results are
   closed too, wherever they are declared. Adding, removing, or renumbering a
-  case of one is a gated R4 finding.
+  case of one is a gated R4 finding. So is a procedure that keeps its number
+  but reaches a different set of enum values, for example because its result
+  changed to another enum.
 - `retired <program-number> <version-number> # <reason>`: an interface version
   that was removed on purpose. The reason is required. The program number is
   hex (`0x20000000`) or decimal. It is a number, not a name, because two
@@ -111,7 +113,9 @@ allow-versions 0x20000000 3 # v1 stays until the v0.2 clients are gone
   is a gated R10 finding.
 - `allow-versions <program-number> <max> # <reason>`: a gated program may
   declare at most two versions at once (N and N+1). More is a gated R9 finding
-  unless this line raises the limit. The reason is required.
+  unless this line raises the limit. The reason is required. The versions a
+  gated program declares must be adjacent; a gap is a gated R9 finding. A
+  program stays gated for a change that moves it out of a gated file.
 
 The tool reads `rpc-gate.txt` with git from both revisions, never from the
 working directory. Gated files are the union of the base and head `gate` lines,
