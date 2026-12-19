@@ -47,9 +47,16 @@ enum BlockLookupOutcome {
   BlockNotFound = 1
 };
 
+struct IndexedBlock {
+  ConsensusValue value;
+  /// The number of transactions committed at this height: the number of refs
+  /// a complete get_transactions_by_block walk of the height returns.
+  unsigned hyper transaction_count;
+};
+
 union BlockLookupResult switch (BlockLookupOutcome outcome) {
 case BlockFound:
-  ConsensusValue value;
+  IndexedBlock block;
 default:
   void;
 };
@@ -290,9 +297,10 @@ program IndexerBlockExplorer
     IndexerBlockExplorerIntroOutcome indexer_block_explorer_intro(ProtocolCommit) = 0;
     TxInfoResult get_transaction_info(TransactionHash) = 1;
 
-    // The canonical consensus value for a retained, indexed height. Heights
-    // outside ready indexed coverage return BlockNotFound. An index that is
-    // not ready or has an internal failure returns an x23 SYSTEM_ERR, not a miss.
+    // The canonical consensus value and transaction count for a retained,
+    // indexed height. Heights outside ready indexed coverage return
+    // BlockNotFound. An index that is not ready or has an internal failure
+    // returns an x23 SYSTEM_ERR, not a miss.
     BlockLookupResult get_block_by_height(BlockHeight) = 2;
 
     // Paginated, filtered events query.  A candidate event matches
