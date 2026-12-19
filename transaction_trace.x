@@ -1,3 +1,4 @@
+%#include "ffi_enums.hh"
 %#include "syscall.hh"
 %#include "storage_item.hh"
 %#include "transaction.hh"
