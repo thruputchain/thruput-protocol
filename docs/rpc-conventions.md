@@ -23,17 +23,17 @@ allocations as they are, including the odd ones.
 | `0x2233cccc` | Repair | 1, 2 | `repair_deprecated.x` (v1), `repair.x` (v2) | — | no | — |
 | `0x3eef0505` | Discovery | 1 | `discovery_deprecated.x` | chuckd | no | — |
 | `0x3eef0707` | Discovery | 2 | `discovery.x` | — | no | — |
-| `0x4321aaaa` | IndexerBlockExplorer | 1 | `indexer.x` | indexer | no | — |
+| `0x4321aaaa` | IndexerBlockExplorer | 1 | `indexer.x` | indexer | yes | — |
 | `0x4321aaac` | EventIndexer | 1 | `indexer.x` | event server | no | — |
 | `0x4321abcd` | Catchup | 1 | `catchup.x` | — | no | — |
-| `0x44424757` | DbGateway | 1 | `db_gateway.x` | DB | no | — |
-| `0x56475759` | ViewGateway | 1 | `view_gateway.x` | executor | no | — |
+| `0x44424757` | DbGateway | 1 | `db_gateway.x` | DB | yes | — |
+| `0x56475759` | ViewGateway | 1 | `view_gateway.x` | executor | yes | — |
 | `0x76671111` | SchedulerCoord | 1 | `sched_coord.x` | scheduler | no | — |
 | `0x7ee79996` | SchedEvent | 1 | `sched_event.x` | — | no | — |
 | `0x7ee79997` | SchedExec | 1 | `sched_exec.x` | — | no | — |
 | `0x7ee79998` | SchedDb | 1 | `sched_db.x` | — | no | — |
 | `0x7ee79999` | ExecutorSched | 1 | `exec_sched.x` | — | no | — |
-| `0x7ee7aaaa` | SchedGateway | 1 | `sched_gateway.x` | scheduler | no | — |
+| `0x7ee7aaaa` | SchedGateway | 1 | `sched_gateway.x` | scheduler | yes | — |
 | `0x88887ee7` | DbSched | 1 | `db_sched.x` | — | no | — |
 | `0x8aa81224` | EventExecutor | 1 | `event_rpc.x` | — | no | — |
 | `0x8aa81226` | EventSched | 1 | `event_rpc.x` | — | no | — |
