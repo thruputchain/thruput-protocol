@@ -1,6 +1,7 @@
 namespace hogd {
 
-typedef opaque Bytes<>;
+// A payload to send: Dogwood carries at most kDogwoodMaxPayloadBytes.
+typedef opaque Bytes<kDogwoodMaxPayloadBytes>;
 
 struct DogwoodStandaloneConfig {
   ValidatorConfig validator_config;
@@ -10,7 +11,7 @@ struct DogwoodStandaloneConfig {
 
 struct DogwoodReceived {
   ValidatorID from;
-  opaque payload<>;
+  opaque payload<kDogwoodMaxPayloadBytes>;
 };
 
 program DogwoodAPI
