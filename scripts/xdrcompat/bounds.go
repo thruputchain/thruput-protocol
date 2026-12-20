@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,14 +18,19 @@ const wireLimitsFile = "wire-limits.txt"
 // WireLimits is a parsed wire-limits.txt. Every directive carries a reason.
 type WireLimits struct {
 	Trusted   map[uint32]string // program number -> reason
+	TrustedAt map[string]string // procedure argument or result -> reason
 	Roots     map[string]string // qualified type -> reason
 	Unbounded map[string]string // declaration (see wireSurface) -> reason
 	Recursive map[string]string // qualified type -> reason
 }
 
 func newWireLimits() *WireLimits {
-	return &WireLimits{Trusted: map[uint32]string{}, Roots: map[string]string{}, Unbounded: map[string]string{}, Recursive: map[string]string{}}
+	return &WireLimits{Trusted: map[uint32]string{}, TrustedAt: map[string]string{}, Roots: map[string]string{}, Unbounded: map[string]string{}, Recursive: map[string]string{}}
 }
+
+// procedureSlot matches the name of one procedure's argument or result, as
+// U1 findings print it: <program>.<version>.<procedure>.arg<N> or .result.
+var procedureSlot = regexp.MustCompile(`^[A-Za-z_][\w.]*\.[A-Za-z_]\w*\.[A-Za-z_]\w*\.(result|arg[1-9][0-9]*)$`)
 
 // ParseWireLimits parses wire-limits.txt: one `<directive> <name> # <reason>`
 // per line. A directive without a reason is an error: an exemption nobody can
@@ -49,9 +55,14 @@ func ParseWireLimits(text string) (*WireLimits, error) {
 		var dup bool
 		switch directive {
 		case "trusted":
+			if procedureSlot.MatchString(name) {
+				_, dup = l.TrustedAt[name]
+				l.TrustedAt[name] = reason
+				break
+			}
 			n, err := parseNumber(name)
 			if err != nil {
-				return nil, fmt.Errorf("%s: bad program number %q", where, name)
+				return nil, fmt.Errorf("%s: bad program number or procedure argument or result %q", where, name)
 			}
 			_, dup = l.Trusted[n]
 			l.Trusted[n] = reason
@@ -120,6 +131,11 @@ func effectiveLimits(base, head *WireLimits, enforced bool) *WireLimits {
 			e.Trusted[n] = r
 		}
 	}
+	for k, r := range head.TrustedAt {
+		if _, ok := base.TrustedAt[k]; ok {
+			e.TrustedAt[k] = r
+		}
+	}
 	for k, r := range head.Unbounded {
 		if _, ok := base.Unbounded[k]; ok {
 			e.Unbounded[k] = r
@@ -171,9 +187,14 @@ func surfaceOf(m *Model, l *WireLimits) (*wireSurface, []string) {
 				pr := v.Procs[pn]
 				root := fmt.Sprintf("program %s (0x%x) procedure %s", p.Name, p.Number, pr.Name)
 				at := pk + "." + v.Name + "." + pr.Name
-				s.spec(p.Namespace, pr.Ret, at+".result", "", root, pr.Origin.Path)
+				if _, ok := l.TrustedAt[at+".result"]; !ok {
+					s.spec(p.Namespace, pr.Ret, at+".result", "", root, pr.Origin.Path)
+				}
 				for i, a := range pr.Args {
-					s.spec(p.Namespace, a, fmt.Sprintf("%s.arg%d", at, i+1), "", root, pr.Origin.Path)
+					slot := fmt.Sprintf("%s.arg%d", at, i+1)
+					if _, ok := l.TrustedAt[slot]; !ok {
+						s.spec(p.Namespace, a, slot, "", root, pr.Origin.Path)
+					}
 				}
 			}
 		}
@@ -433,6 +454,27 @@ func (s *wireSurface) inCycle(k string) bool {
 	return false
 }
 
+// procedureSlots returns the arguments and results a `trusted` line can name:
+// those of every procedure of every program l does not already trust.
+func procedureSlots(m *Model, l *WireLimits) map[string]bool {
+	out := map[string]bool{}
+	for pk, p := range m.Programs {
+		if _, ok := l.Trusted[uint32(p.Number)]; ok {
+			continue
+		}
+		for _, v := range p.Versions {
+			for _, pr := range v.Procs {
+				at := pk + "." + v.Name + "." + pr.Name
+				out[at+".result"] = true
+				for i := range pr.Args {
+					out[fmt.Sprintf("%s.arg%d", at, i+1)] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
 func programNumbers(m *Model) map[uint32]bool {
 	o := map[uint32]bool{}
 	for _, p := range m.Programs {
@@ -504,6 +546,12 @@ func CheckWireLimits(base, head *WireLimits, enforced bool, baseModel, headModel
 		if !headPrograms[n] {
 			line := fmt.Sprintf("trusted 0x%x", n)
 			stale(line, line, basePrograms[n])
+		}
+	}
+	headSlots, baseSlots := procedureSlots(headModel, l), procedureSlots(baseModel, l)
+	for _, k := range sortedKeys(l.TrustedAt) {
+		if !headSlots[k] {
+			stale("trusted "+k, "trusted "+k, baseSlots[k])
 		}
 	}
 	for _, k := range unresolved {

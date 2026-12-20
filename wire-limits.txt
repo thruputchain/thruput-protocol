@@ -1,6 +1,13 @@
 # Exemptions from xdrcompat's U rules, and extra roots for them: see
 # "Untrusted surface" in scripts/xdrcompat/README.md.
 
+# Trusted: what only our own daemons send.
+
+# The executor's reply to the operator's own RPC gateway. Its trace, set only
+# by a local development node, is recursive and unbounded: the executor's
+# max_cross_invoke_depth bounds its nesting, gas and the RPC message size its length.
+trusted hogd.ViewGateway.ViewGateway1.viewgateway_view.result # the executor's reply to the operator's own gateway; see above
+
 # Unbounded when the U rules arrived. Bound each one, and delete its line.
 
 # auth_rpc.x

@@ -77,6 +77,41 @@ func TestATrustedProgramIsNotTheSurface(t *testing.T) {
 	only(t, uFindings(t, service, service, trusted, trusted, true), "U1")
 }
 
+func TestATrustedResultIsNotTheSurface(t *testing.T) {
+	src := `
+struct Reply { opaque trace<>; Reply *child; };
+struct Query { opaque data<>; };
+program Svc { version Svc1 { Reply svc_call(Query) = 1; } = 1; } = 0x20000001;
+`
+	trusted := "trusted Svc.Svc1.svc_call.result # only our own daemon replies\n"
+
+	// Untrusted: the reply's unbounded field, its recursion, and the query.
+	fs := uFindings(t, src, src, "", "", true)
+	only(t, fs, "U1", "Query.data", "Reply.trace")
+	only(t, fs, "U2", "recursive Reply")
+
+	// The result is trusted; the argument still is not.
+	fs = uFindings(t, src, src, trusted, trusted, true)
+	only(t, fs, "U1", "Query.data")
+	only(t, fs, "U2")
+
+	// An argument can be trusted the same way.
+	arg := "trusted Svc.Svc1.svc_call.arg1 # only our own daemon calls\n"
+	only(t, uFindings(t, src, src, trusted+arg, trusted+arg, true), "U1")
+
+	// Like any exemption, it holds only once the base has it.
+	fs = uFindings(t, src, src, "", trusted, true)
+	only(t, fs, "U1", "Query.data", "Reply.trace")
+	only(t, fs, "U2", "recursive Reply")
+
+	// A type the trusted result shares with an untrusted argument stays on the surface.
+	shared := `
+struct Blob { opaque data<>; };
+program Svc { version Svc1 { Blob svc_call(Blob) = 1; } = 1; } = 0x20000001;
+`
+	only(t, uFindings(t, shared, shared, trusted, trusted, true), "U1", "Blob.data")
+}
+
 func TestAnExemptionHoldsOnlyOnceTheBaseHasIt(t *testing.T) {
 	exempt := "unbounded Blob # carries contract code\n"
 	all := []string{"Blob", "Choice.items", "Choice.note", "Item.huge", "Svc.Svc1.svc_call.arg2"}
@@ -179,6 +214,23 @@ func TestStaleExemptions(t *testing.T) {
 		t.Fatalf("an unrelated change is not blocked: %+v", fs[0])
 	}
 
+	// A trusted result whose procedure this change removes: gated. One that
+	// never named a procedure, or whose program is trusted, holds nothing.
+	result := "trusted Svc.Svc1.svc_put.result # local\n"
+	fs = uFindings(t, bounded, "struct Item { opaque data<16>; };", result, result, true)
+	only(t, fs, "U3", "trusted Svc.Svc1.svc_put.result")
+	if !fs[0].Gated || fs[0].Detail != "this change made the exemption stale" {
+		t.Fatalf("%+v", fs[0])
+	}
+	typo := "trusted Svc.Svc1.svc_get.result # typo\n"
+	fs = uFindings(t, bounded, bounded, typo, typo, true)
+	only(t, fs, "U3", "trusted Svc.Svc1.svc_get.result")
+	if fs[0].Gated {
+		t.Fatalf("already stale: %+v", fs[0])
+	}
+	both := "trusted 0x20000001 # local\n" + result
+	only(t, uFindings(t, bounded, bounded, both, both, true), "U3", "trusted Svc.Svc1.svc_put.result")
+
 	// A trusted program this change removes, and a root naming no type.
 	gone := "struct Item { opaque data<16>; };"
 	lines := "trusted 0x20000001 # local\n"
@@ -206,20 +258,24 @@ program Svc { version Svc1 { void svc_put(Outer) = 1; } = 1; } = 0x20000001;
 
 func TestParseWireLimitsRejects(t *testing.T) {
 	for text, want := range map[string]string{
-		"unbounded Item.data\n":              "needs a `# <reason>`",
-		"unbounded Item.data #   \n":         "needs a `# <reason>`",
-		"bounded Item.data # x\n":            "unknown directive",
-		"trusted twelve # x\n":               "bad program number",
-		"unbounded a b # x\n":                "want `<directive> <name> # <reason>`",
-		"root A # x\nroot A # y\n":           "duplicate",
-		"recursive A # x\nrecursive A # x\n": "duplicate",
+		"unbounded Item.data\n":                                "needs a `# <reason>`",
+		"unbounded Item.data #   \n":                           "needs a `# <reason>`",
+		"bounded Item.data # x\n":                              "unknown directive",
+		"trusted twelve # x\n":                                 "bad program number",
+		"trusted Svc.Svc1.svc_call.ret # x\n":                  "bad program number or procedure argument or result",
+		"trusted Svc.svc_call.result # x\n":                    "bad program number or procedure argument or result",
+		"trusted Svc.Svc1.svc_call.arg0 # x\n":                 "bad program number or procedure argument or result",
+		"trusted A.B.c.result # x\ntrusted A.B.c.result # y\n": "duplicate",
+		"unbounded a b # x\n":                                  "want `<directive> <name> # <reason>`",
+		"root A # x\nroot A # y\n":                             "duplicate",
+		"recursive A # x\nrecursive A # x\n":                   "duplicate",
 	} {
 		if _, err := ParseWireLimits(text); err == nil || !strings.Contains(err.Error(), want) {
 			t.Fatalf("%q: error %v, want %q", text, err, want)
 		}
 	}
-	l := limits(t, "# comment\n\ntrusted 0x7ee79998 # scheduler <-> DB, localhost\nunbounded A.b # why\n")
-	if l.Trusted[0x7ee79998] != "scheduler <-> DB, localhost" || l.Unbounded["A.b"] != "why" {
+	l := limits(t, "# comment\n\ntrusted 0x7ee79998 # scheduler <-> DB, localhost\nunbounded A.b # why\ntrusted hogd.Svc.Svc1.svc_call.arg2 # ours\n")
+	if l.Trusted[0x7ee79998] != "scheduler <-> DB, localhost" || l.Unbounded["A.b"] != "why" || l.TrustedAt["hogd.Svc.Svc1.svc_call.arg2"] != "ours" {
 		t.Fatalf("%+v", l)
 	}
 }
