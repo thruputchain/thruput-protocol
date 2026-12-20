@@ -119,8 +119,8 @@ On input from peers and clients, either one can crash the receiver.
 **The surface** is everything reachable from:
 
 - the arguments and results of every procedure of every program, unless the
-  program is declared `trusted`. A new program is on the surface until someone
-  decides otherwise;
+  program, or that one argument or result, is declared `trusted`. A new
+  program is on the surface until someone decides otherwise;
 - every struct, union or typedef marked `#[rust(untrusted)]`, or holding a
   field or arm so marked. These are types decoded from untrusted bytes, some
   outside any procedure (a multiplex message, a slot message);
@@ -136,14 +136,16 @@ On input from peers and clients, either one can crash the receiver.
   pointer. Remedy: fixed nesting, or a pre-order list with counts, as in
   #319.
 - **U3**: an exemption in `wire-limits.txt` that holds nothing: its
-  declaration is bounded or gone, its cycle is broken, its program is gone,
-  or its root names no type.
+  declaration is bounded or gone, its cycle is broken, its program or
+  procedure is gone, or its root names no type. A `trusted` argument or
+  result of a program that is itself trusted also holds nothing.
 
 **`wire-limits.txt`** at the repository root holds one directive per line,
 each with a reason. A directive without one is a load error (exit 2).
 
 ```text
 trusted 0x7ee79998 # scheduler <-> DB, localhost only
+trusted hogd.Svc.Svc1.svc_call.result # only our own daemon replies
 root hogd.Frame # decoded from stream frames
 unbounded hogd.ContractBlob.data # contract code; kDefaultMaxContractSizeBytes is checked after decode
 recursive hogd.Expr # bounded by kMaxExprDepth before decode
@@ -156,6 +158,11 @@ recursive hogd.Expr # bounded by kMaxExprDepth before decode
 
   Types are qualified by namespace (`hogd.SlotMessage`). U1 findings print
   the name to use.
+- `trusted` takes a program number, which trusts both directions of every
+  procedure, or one procedure's `.arg<N>` or `.result`, which trusts only
+  what that side sends: a result is what the server sends the client. Trust
+  the narrowest one that holds. A type the trusted side shares with an
+  untrusted one stays on the surface.
 - A `recursive` exemption must name every type in the cycle. A type that
   joins an exempted cycle is a new finding.
 
