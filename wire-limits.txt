@@ -148,7 +148,6 @@ unbounded hogd.TransactionViewResult.outbound_messages # predates the U rules
 # view_gateway.x
 unbounded hogd.ViewGatewayBatchPayload.results # predates the U rules
 unbounded hogd.ViewGatewayBatchQuery.calls # predates the U rules
-unbounded hogd.ViewGatewayPayload.events # predates the U rules
 
 # wallet.x
 unbounded hogd.WalletAck.transaction_acks # predates the U rules
