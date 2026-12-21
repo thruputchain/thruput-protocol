@@ -7,7 +7,7 @@ namespace hogd {
 
 struct BristleconeQuorumSetSnapshot {
   TimePoint timestamp;
-  BristleconeQuorumSet quorum_set;
+  WireBristleconeQuorumSet quorum_set;
 };
 
 // #[rust(untrusted)]
