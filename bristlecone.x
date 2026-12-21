@@ -45,14 +45,16 @@ enum BristleconeVoteType {
 };
 
 struct BristleconeSafeVote {
-  // The hash of the sender's quorum set (BristleconeQuorumSet) for this vote.
+  // The SHA-256 hash of the XDR encoding of the sender's quorum set
+  // (WireBristleconeQuorumSet) for this vote.
   BristleconeQuorumSetHash qset_hash;
   BristleconeSafeStatement statement;
   BristleconeVoteType vote;
 };
 
 struct BristleconeTimelyVote {
-  // The hash of the sender's quorum set (BristleconeQuorumSet) for this vote.
+  // The SHA-256 hash of the XDR encoding of the sender's quorum set
+  // (WireBristleconeQuorumSet) for this vote.
   BristleconeQuorumSetHash qset_hash;
   BristleconeTimelyStatement statement;
   BristleconeVoteType vote;
@@ -102,34 +104,36 @@ const kBristleconeMaxQuorumSetParties = 1000; // #[rust(const=u32)]
 
 // A node of a quorum set: a threshold over its parties and inner sets, and
 // how many of each it has.
-struct BristleconeQuorumSetNode {
+struct WireBristleconeQuorumSetNode {
   BristleconeCount threshold;
   BristleconeCount num_parties;
   BristleconeCount num_inner_sets;
 };
 
-// A quorum set, as its nodes in pre-order (the set, then each of its inner
-// sets in turn, each laid out the same way) and the parties of every node,
-// in the same order. The set whose node A has the party p and the inner sets
-// B and C, where B has the parties q and r and the inner set D with the
-// party s, and C has the party t, has the nodes [A (1, 2), B (2, 1),
-// D (1, 0), C (1, 0)], each as (num_parties, num_inner_sets), and the
-// parties [p, q, r, s, t]. It is a quorum set only if the root's subtree,
-// read this way, ends exactly at the end of the nodes, and the parties
-// counted are exactly the parties listed. An inner set's nodes and parties
-// are each a contiguous range of the set's.
-struct BristleconeQuorumSet {
-  BristleconeQuorumSetNode nodes<kBristleconeMaxQuorumSetNodes>;
+// A quorum set as it is sent and hashed: its nodes in pre-order (the set,
+// then each of its inner sets in turn, each laid out the same way) and the
+// parties of every node, in the same order. The set whose node A has the
+// party p and the inner sets B and C, where B has the parties q and r and
+// the inner set D with the party s, and C has the party t, has, with each
+// node as (num_parties, num_inner_sets),
+//   nodes:   [A (1, 2), B (2, 1), D (1, 0), C (1, 0)]
+//   parties: [p, q, r, s, t]
+// It is a quorum set only if the root's subtree, read this way, ends
+// exactly at the end of the nodes, and the parties counted are exactly the
+// parties listed. An inner set's nodes and parties are each a contiguous
+// range of the set's.
+struct WireBristleconeQuorumSet {
+  WireBristleconeQuorumSetNode nodes<kBristleconeMaxQuorumSetNodes>;
   ValidatorID parties<kBristleconeMaxQuorumSetParties>;
 };
 
-typedef BristleconeQuorumSet *BristleconeOptQuorumSet;
+typedef WireBristleconeQuorumSet *WireBristleconeOptQuorumSet;
 
 // An envelope as a validator keeps it in its own consensus snapshot: with
 // the quorum set its vote names by hash. A proposal names none.
 struct BristleconeStoredEnvelope {
   BristleconeEnvelope envelope; // #[rust(untrusted)]
-  BristleconeOptQuorumSet quorum_set;
+  WireBristleconeOptQuorumSet quorum_set;
 };
 
 } // namespace bristlecone
