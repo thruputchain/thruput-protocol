@@ -3,6 +3,15 @@
 
 # Trusted: what only our own daemons send.
 
+# A validator's own consensus snapshot. BristleconeStoredEnvelope holds a
+# peer's envelope, which is untrusted, so the stored quorum set is on the
+# surface; but the snapshot is read back only from the validator's own store,
+# and every quorum set in it was checked and converted from the bounded
+# WireBristleconeQuorumSet before it was stored. Peers send only that form.
+unbounded bristlecone.BristleconeQuorumSet.inner_sets # local snapshot only; see above
+unbounded bristlecone.BristleconeQuorumSet.parties # local snapshot only; see above
+recursive bristlecone.BristleconeQuorumSet # local snapshot only; see above
+
 # The executor's reply to the operator's own RPC gateway. Its trace, set only
 # by a local development node, is recursive and unbounded: the executor's
 # max_cross_invoke_depth bounds its nesting, gas and the RPC message size its length.

@@ -96,11 +96,11 @@ struct BristleconeEnvelope {
 
 typedef BristleconeEnvelope BristleconeEnvelopes<>; // #[rust(untrusted)]
 
-// A quorum set as it is held and hashed, not as it is sent: a threshold
-// over its parties and inner sets. It is recursive and its lists are
-// unbounded, so nothing a peer sends may reach it, which xdrcompat's U rules
-// check; a peer sends a WireBristleconeQuorumSet, which a receiver checks
-// and converts to this form, node for node, before it hashes it.
+// A quorum set as it is held, stored and hashed, not as it is sent: a
+// threshold over its parties and inner sets. It is recursive and its lists
+// are unbounded, so peers never send it: a peer sends a
+// WireBristleconeQuorumSet, which a receiver checks and converts to this
+// form, node for node, before it hashes or stores it.
 struct BristleconeQuorumSet {
   BristleconeCount threshold;
   ValidatorID parties<>;
@@ -139,13 +139,14 @@ struct WireBristleconeQuorumSet {
   ValidatorID parties<kBristleconeMaxQuorumSetParties>;
 };
 
-typedef WireBristleconeQuorumSet *WireBristleconeOptQuorumSet;
+typedef BristleconeQuorumSet *BristleconeOptQuorumSet;
 
 // An envelope as a validator keeps it in its own consensus snapshot: with
-// the quorum set its vote names by hash. A proposal names none.
+// the quorum set its vote names by hash. A proposal names none. Never sent:
+// a validator reads it back only from its own store.
 struct BristleconeStoredEnvelope {
   BristleconeEnvelope envelope; // #[rust(untrusted)]
-  WireBristleconeOptQuorumSet quorum_set;
+  BristleconeOptQuorumSet quorum_set;
 };
 
 } // namespace bristlecone
