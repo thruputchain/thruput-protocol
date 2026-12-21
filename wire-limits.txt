@@ -18,8 +18,6 @@ unbounded hogd.MempoolAuthIntroSuccess.shards # predates the U rules
 
 # bristlecone.x
 unbounded bristlecone.BristleconeEnvelopes # predates the U rules
-unbounded bristlecone.BristleconeQuorumSet.inner_sets # predates the U rules
-unbounded bristlecone.BristleconeQuorumSet.parties # predates the U rules
 unbounded bristlecone.BristleconeValue # predates the U rules
 
 # catchup.x
@@ -154,7 +152,6 @@ unbounded hogd.WalletAck.transaction_acks # predates the U rules
 unbounded hogd.WalletSubmit.signed_transactions # predates the U rules
 
 # Recursive when the U rules arrived. Give each fixed nesting, and delete its lines.
-recursive bristlecone.BristleconeQuorumSet # predates the U rules
 recursive hogd.ContractArrayType # predates the U rules
 recursive hogd.ContractNamedType # predates the U rules
 recursive hogd.ContractType # predates the U rules
