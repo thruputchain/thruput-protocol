@@ -1,4 +1,5 @@
 // clang-format off
+%#include "bristlecone.hh"
 %#include "catchup.hh"
 %#include "consensus.hh"
 %#include "validator.hh"
@@ -16,6 +17,7 @@ struct MissingTxs {
   ConsensusValue consensus_value;
 };
 
+// #[rust(untrusted)]
 struct SignedMissingTxs {
   ValidatorID signer;
   Signature signature;
@@ -26,6 +28,7 @@ struct RepairedTxs {
   SignedTransaction txs<>;
 };
 
+// #[rust(untrusted)]
 struct SignedRepairedTxs {
   Signature signature;
   RepairedTxs repaired_txs;
@@ -38,6 +41,7 @@ struct MissingProposal {
   ConsensusValueHash value_hash;
 };
 
+// #[rust(untrusted)]
 struct SignedMissingProposal {
   ValidatorID signer;
   Signature signature;
@@ -48,6 +52,7 @@ struct RepairedProposal {
   ConsensusBasis *basis;
 };
 
+// #[rust(untrusted)]
 struct SignedRepairedProposal {
   Signature signature;
   RepairedProposal repaired_proposal;
@@ -59,18 +64,20 @@ struct MissingSlot {
   unsigned hyper slot;
 };
 
+// #[rust(untrusted)]
 struct SignedMissingSlot {
   ValidatorID signer;
   Signature signature;
   MissingSlot missing_slot;
 };
 
-typedef opaque SlotMessage<>;
-
+// The envelopes the answering node archived at the slot, in no particular
+// order.
 struct RepairedSlot {
-  SlotMessage slot_messages<>;
+  BristleconeEnvelopes envelopes;
 };
 
+// #[rust(untrusted)]
 struct SignedRepairedSlot {
   Signature signature;
   RepairedSlot repaired_slot;
@@ -82,6 +89,7 @@ struct MissingBlocks {
   CatchupSpan spans<>;
 };
 
+// #[rust(untrusted)]
 struct SignedMissingBlocks {
   ValidatorID signer;
   Signature signature;
@@ -92,6 +100,7 @@ struct RepairedBlocks {
   CatchupBlock blocks<>;
 };
 
+// #[rust(untrusted)]
 struct SignedRepairedBlocks {
   Signature signature;
   RepairedBlocks repaired_blocks;

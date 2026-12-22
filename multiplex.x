@@ -14,7 +14,7 @@ case MultiplexMessageSubmittedTxs:
 case MultiplexMessageConsensusBasis:
   ConsensusBasis basis;
 case MultiplexMessageEnvelope:
-  BristleconeEnvelope envelope;
+  BristleconeEnvelope envelope; // #[rust(untrusted)]
 default:
   void;
 };
