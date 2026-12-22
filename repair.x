@@ -71,8 +71,13 @@ struct SignedMissingSlot {
   MissingSlot missing_slot;
 };
 
-// The envelopes the answering node archived at the slot, in no particular
-// order.
+// What the answering node has for the slot, in no particular order:
+// - the envelopes it archived at the slot;
+// - those it archived at the slot of its latest commit, if that is higher;
+// - its own acceptances of TIMELY with a value at every slot above both, or
+//   above the slot asked for if it committed nothing.
+// A node that cannot settle the slot from the envelopes there learns from the
+// others to which later slot it can skip.
 struct RepairedSlot {
   BristleconeEnvelopes envelopes;
 };

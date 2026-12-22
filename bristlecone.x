@@ -38,9 +38,10 @@ struct BristleconeSafeStatement {
   BristleconeValue value;
 };
 
-// The statement of a TIMELY vote: whether the note's slot is timely.
+// The statement of a TIMELY vote: with a value, the note's slot is timely and
+// holds this value; without one, it is not timely.
 struct BristleconeTimelyStatement {
-  bool timely;
+  BristleconeOptValue value;
 };
 
 // The federated-voting phase of a vote: the sender votes for the statement,
@@ -97,9 +98,11 @@ struct BristleconeEnvelope {
   Signature signature;
 };
 
-// The most envelopes a slot's backfill answer carries. The kernel keeps at most
-// 5 per party at a slot: a proposal, and a vote and accept in SAFE and TIMELY.
-const kBristleconeMaxSlotEnvelopes = 8192; // #[rust(const=u32)]
+// The most envelopes a slot's backfill answer (RepairedSlot in repair.x)
+// carries: those at two slots, and the answering node's own acceptances at
+// later ones. The kernel keeps at most 5 per correct party at a slot: a
+// proposal, and a vote and accept in SAFE and TIMELY.
+const kBristleconeMaxSlotEnvelopes = 16384; // #[rust(const=u32)]
 
 typedef BristleconeEnvelope BristleconeEnvelopes<kBristleconeMaxSlotEnvelopes>; // #[rust(untrusted)]
 
