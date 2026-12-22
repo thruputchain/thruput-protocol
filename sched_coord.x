@@ -189,6 +189,7 @@ program SchedulerCoord
 {
   version SchedulerCoord1
   {
+    // Procedure numbers 5 and 10 are reserved.
     void schedulercoord_null(void) = 0;
 
     CoordinatorRegistrationOutcome schedulercoord_intro_coord(CoordCard) = 1;
@@ -204,9 +205,10 @@ program SchedulerCoord
     // Select pending transactions and execute them on the given parent.
     SchedulerProposalResult schedulercoord_propose_block(BlockID, ProposalContext) = 4;
 
-    // Execute the supplied transactions in order on the given parent.
-    // Success leaves a candidate pending for commit or discard.
-    // The old validation (5) and genesis commit (10) are retired.
+    // Validate the block on the given parent. Transactions in a block are
+    // unordered and may execute concurrently. On success, signed_transactions
+    // contains one transaction per input hash, in the same order as
+    // transactions.signed_hash. The candidate awaits commit or discard.
     SchedulerValidationResult schedulercoord_validate_block(
       BlockID, SchedulerValidationInput) = 11;
 
