@@ -12,10 +12,11 @@ unbounded bristlecone.BristleconeQuorumSet.inner_sets # local snapshot only; see
 unbounded bristlecone.BristleconeQuorumSet.parties # local snapshot only; see above
 recursive bristlecone.BristleconeQuorumSet # local snapshot only; see above
 
-# The executor's reply to the operator's own RPC gateway. Its trace, set only
-# by a local development node, is recursive and unbounded: the executor's
-# max_cross_invoke_depth bounds its nesting, gas and the RPC message size its length.
+# The executor's replies to the operator's own RPC gateway. Their traces, set
+# only by a local development node, are recursive and unbounded: the executor's
+# max_cross_invoke_depth bounds their nesting, gas and the RPC message size their length.
 trusted hogd.ViewGateway.ViewGateway1.viewgateway_view.result # the executor's reply to the operator's own gateway; see above
+trusted hogd.ViewGateway.ViewGateway1.viewgateway_view_batch.result # the executor's reply to the operator's own gateway; see above
 
 # Unbounded when the U rules arrived. Bound each one, and delete its line.
 
