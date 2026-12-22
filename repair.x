@@ -1,4 +1,5 @@
 // clang-format off
+%#include "bristlecone.hh"
 %#include "catchup.hh"
 %#include "consensus.hh"
 %#include "validator.hh"
@@ -70,10 +71,10 @@ struct SignedMissingSlot {
   MissingSlot missing_slot;
 };
 
-typedef opaque SlotMessage<>;
-
+// The envelopes the answering node archived at the slot, in no particular
+// order.
 struct RepairedSlot {
-  SlotMessage slot_messages<>;
+  BristleconeEnvelopes envelopes;
 };
 
 // #[rust(untrusted)]

@@ -29,9 +29,13 @@ struct BristleconeSignedValidatorInfoSnapshot {
   BristleconeValidatorInfoSnapshot validator_snapshot;
 };
 
+// The most validators a discovery snapshot describes. Both lists are in no
+// particular order.
+const kBristleconeMaxKnownValidators = 1000; // #[rust(const=u32)]
+
 struct BristleconeKnownQuorumSets {
-  BristleconeSignedQuorumSetSnapshot quorum_set_snapshots<>; // #[rust(untrusted)]
-  BristleconeSignedValidatorInfoSnapshot validator_snapshots<>; // #[rust(untrusted)]
+  BristleconeSignedQuorumSetSnapshot quorum_set_snapshots<kBristleconeMaxKnownValidators>; // #[rust(untrusted)]
+  BristleconeSignedValidatorInfoSnapshot validator_snapshots<kBristleconeMaxKnownValidators>; // #[rust(untrusted)]
 };
 
 program Discovery

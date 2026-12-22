@@ -25,10 +25,6 @@ unbounded hogd.DBAuthResultBatch # predates the U rules
 unbounded hogd.KeyChangeChunk.changes # predates the U rules
 unbounded hogd.MempoolAuthIntroSuccess.shards # predates the U rules
 
-# bristlecone.x
-unbounded bristlecone.BristleconeEnvelopes # predates the U rules
-unbounded bristlecone.BristleconeValue # predates the U rules
-
 # catchup.x
 unbounded hogd.CatchupBlocksRequest.spans # predates the U rules
 unbounded hogd.CatchupBlocksResult.blocks # predates the U rules
@@ -54,10 +50,6 @@ unbounded hogd.DbGatewayItemBatch # predates the U rules
 unbounded hogd.DbAddressAuthDataBatchResult.address_auth_data_batch # predates the U rules
 unbounded hogd.NativeTokenAgeBatch # predates the U rules
 unbounded hogd.NativeTokenAgeResults # predates the U rules
-
-# discovery.x
-unbounded hogd.BristleconeKnownQuorumSets.quorum_set_snapshots # predates the U rules
-unbounded hogd.BristleconeKnownQuorumSets.validator_snapshots # predates the U rules
 
 # exec_sched.x
 unbounded hogd.ExecProposeBatchResult # predates the U rules
@@ -95,9 +87,7 @@ unbounded hogd.ParallelBatch.xdr # predates the U rules
 unbounded hogd.MissingBlocks.spans # predates the U rules
 unbounded hogd.MissingTxs.signed_tx_hashes # predates the U rules
 unbounded hogd.RepairedBlocks.blocks # predates the U rules
-unbounded hogd.RepairedSlot.slot_messages # predates the U rules
 unbounded hogd.RepairedTxs.txs # predates the U rules
-unbounded hogd.SlotMessage # predates the U rules
 
 # repair_deprecated.x
 unbounded hogd.MissingTransactions.signed_tx_hashes # predates the U rules

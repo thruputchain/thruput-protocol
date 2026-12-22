@@ -17,7 +17,10 @@ typedef unsigned int BristleconeCount;
 // parent, so slots are signed.
 typedef hyper BristleconeSlot;
 
-typedef opaque BristleconeValue<>;
+// The most bytes a value has. An encoded ConsensusValue must fit.
+const kBristleconeMaxValueBytes = 2048; // #[rust(const=u32)]
+
+typedef opaque BristleconeValue<kBristleconeMaxValueBytes>;
 typedef BristleconeValue BristleconeValues<>;
 typedef BristleconeValue *BristleconeOptValue;
 
@@ -94,7 +97,11 @@ struct BristleconeEnvelope {
   Signature signature;
 };
 
-typedef BristleconeEnvelope BristleconeEnvelopes<>; // #[rust(untrusted)]
+// The most envelopes a slot's backfill answer carries. The kernel keeps at most
+// 5 per party at a slot: a proposal, and a vote and accept in SAFE and TIMELY.
+const kBristleconeMaxSlotEnvelopes = 8192; // #[rust(const=u32)]
+
+typedef BristleconeEnvelope BristleconeEnvelopes<kBristleconeMaxSlotEnvelopes>; // #[rust(untrusted)]
 
 // A quorum set as it is held, stored and hashed, not as it is sent: a
 // threshold over its parties and inner sets. It is recursive and its lists
