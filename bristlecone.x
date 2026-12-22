@@ -38,9 +38,13 @@ struct BristleconeSafeStatement {
   BristleconeValue value;
 };
 
-// The statement of a TIMELY vote: whether the note's slot is timely.
+// The statement of a TIMELY vote. With a value, the note's slot is timely
+// with that value (TIMELY v true x); without one, it is not timely
+// (TIMELY v false). SafeSimplex decides which TIMELY-true statements
+// contradict by their values. A TIMELY-false statement encodes as the
+// earlier `bool timely` false did.
 struct BristleconeTimelyStatement {
-  bool timely;
+  BristleconeOptValue value;
 };
 
 // The federated-voting phase of a vote: the sender votes for the statement,
