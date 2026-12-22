@@ -140,11 +140,8 @@ unbounded hogd.TransactionHashBatch # predates the U rules
 # view.x
 unbounded hogd.SerializedAuthToken.bytes # predates the U rules
 unbounded hogd.TransactionViewQuery.forwarded_tokens # predates the U rules
-unbounded hogd.TransactionViewResult.events # predates the U rules
-unbounded hogd.TransactionViewResult.outbound_messages # predates the U rules
 
 # view_gateway.x
-unbounded hogd.ViewGatewayBatchPayload.results # predates the U rules
 unbounded hogd.ViewGatewayBatchQuery.calls # predates the U rules
 
 # wallet.x
