@@ -17,6 +17,10 @@ struct CoordCard {
   ServerAddress address_for_sched;
 };
 
+// Absent selects from the mempool. A supplied batch, even an empty one,
+// must execute in full and in order. Only the configuration tip takes one.
+typedef ParallelSignedTransactionBatch *ProposalBatch;
+
 enum SchedulerProposalOutcome {
   SchedulerProposalOK = 0,
   SchedulerProposalError = 1
@@ -94,26 +98,6 @@ case SchedulerGetTipNoGenesisBlock:
   void;
 };
 
-struct GenesisCeremonyRequest {
-  BlockHeight expected_parent_height;
-  ConsensusValueHash expected_parent_value_hash;
-  ProposalContext context;
-  ParallelSignedTransactionBatch transactions;
-};
-
-enum GenesisCeremonyOutcome {
-  GenesisCeremonyCommitted = 0,
-  GenesisCeremonyParentMismatch = 2,
-  GenesisCeremonyBatchMismatch = 3,
-  GenesisCeremonyInvalidTransaction = 4,
-  GenesisCeremonyExecutionFailed = 5
-};
-
-struct GenesisCeremonyCommit {
-  DbTip db_tip;
-  ProposalTxs proposal_txs;
-};
-
 enum SchedulerTransactionStatus {
   // The transaction is not pending and has no retained outcome. Note that the
   // tx *may* have existed at some point in the past, but has since been dropped
@@ -189,14 +173,6 @@ struct SchedulerTransactionOutcome {
 
 typedef SchedulerTransactionOutcome SchedulerTransactionOutcomeBatch<>;
 
-union GenesisCeremonyResult switch (GenesisCeremonyOutcome outcome)
-{
-case GenesisCeremonyCommitted:
-  GenesisCeremonyCommit commit;
-default:
-  void;
-};
-
 // API exposed from the Scheduler for the Coordinator
 program SchedulerCoord
 {
@@ -214,9 +190,10 @@ program SchedulerCoord
     void schedulercoord_submit_unvetted(ParallelSignedTransactionBatch) = 2;
     void schedulercoord_submit_vetted(ValidatorID, ParallelSignedTransactionBatch) = 3;
 
-    // schedulercoord_propose asks the scheduler to prepare a proposal (a
-    // block proposal) on top of the given db block.
-    SchedulerProposalResult schedulercoord_propose_block(BlockID, ProposalContext) = 4;
+    // Propose on the given parent. The block remains pending until commit.
+    // Procedure 4 (two arguments) and 10 (genesis commit) are retired.
+    SchedulerProposalResult schedulercoord_propose_block(
+      BlockID, ProposalContext, ProposalBatch) = 11;
 
     // schedulercoord_validate asks the scheduler to validate a proposal,
     // and if successful, return the block ID in the db of the validated
@@ -234,9 +211,6 @@ program SchedulerCoord
     SchedulerGetTipResult schedcoord_get_tip(void) = 7;
 
     DbSchedResult schedcoord_load_genesis_configuration(GenesisConfiguration) = 8;
-
-    GenesisCeremonyResult schedulercoord_commit_genesis_ceremony(
-      GenesisCeremonyRequest) = 10;
 
     // Returns transactions from the mempool that have not yet been committed in a block,
     // by their exact signed encoding.
