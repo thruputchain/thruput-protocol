@@ -17,10 +17,6 @@ struct CoordCard {
   ServerAddress address_for_sched;
 };
 
-// Absent selects from the mempool. A supplied batch, even an empty one,
-// must execute in full and in order. Only the configuration tip takes one.
-typedef ParallelSignedTransactionBatch *ProposalBatch;
-
 enum SchedulerProposalOutcome {
   SchedulerProposalOK = 0,
   SchedulerProposalError = 1
@@ -54,7 +50,22 @@ enum SchedulerValidationOutcome {
   SchedulerValidationMalformed = 7
 };
 
+// Execution inputs only. The scheduler checks network_hash and block_height
+// against the parent's network and successor height. At height one both
+// batches have one segment if nonempty, and each transaction has an empty
+// NondeterministicProposalData record.
+struct SchedulerValidationInput {
+  NetworkHash network_hash;
+  BlockHeight block_height;
+  ProposalContext context;
+  ProposalTxs transactions;
+};
+
 struct SchedulerValidationBlock {
+  // The scheduler computes the roots and fills in the checked context.
+  // The coordinator compares the complete header before accepting a peer's
+  // proposal, or uses it to construct genesis.
+  ProposalHeader header;
   BlockID block_id;
   ParallelSignedTransactionBatch signed_transactions;
 };
@@ -190,15 +201,18 @@ program SchedulerCoord
     void schedulercoord_submit_unvetted(ParallelSignedTransactionBatch) = 2;
     void schedulercoord_submit_vetted(ValidatorID, ParallelSignedTransactionBatch) = 3;
 
-    // Propose on the given parent. The block remains pending until commit.
-    // Procedure 4 (two arguments) and 10 (genesis commit) are retired.
-    SchedulerProposalResult schedulercoord_propose_block(
-      BlockID, ProposalContext, ProposalBatch) = 11;
+    // Select pending transactions and execute them on the given parent.
+    SchedulerProposalResult schedulercoord_propose_block(BlockID, ProposalContext) = 4;
 
-    // schedulercoord_validate asks the scheduler to validate a proposal,
-    // and if successful, return the block ID in the db of the validated
-    // block. BlockID is the block onto which the proposal is done.
-    SchedulerValidationResult schedulercoord_validate_block(BlockID, Proposal) = 5;
+    // Execute the supplied transactions in order on the given parent.
+    // Success leaves a candidate pending for commit or discard.
+    // The old validation (5) and genesis commit (10) are retired.
+    SchedulerValidationResult schedulercoord_validate_block(
+      BlockID, SchedulerValidationInput) = 11;
+
+    // Release an unwanted validation candidate. A repeated discard or a
+    // discard after a competing commit has already released it is harmless.
+    void schedulercoord_discard_block(BlockID) = 12;
 
     // Commit the block with block ID. This block must have been previously
     // proposed or validated by the mempool.
