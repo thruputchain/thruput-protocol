@@ -6,6 +6,7 @@
 %#include "event.hh"
 %#include "outbound_queue.hh"
 %#include "syscall_error.hh"
+%#include "transaction_trace.hh"
 
 namespace hogd {
 
@@ -51,6 +52,10 @@ struct TransactionViewResult {
   // discarded, as the event server receives them for a transaction. A view
   // commits nothing, so these are only what the invocation would send.
   OutboundMessage outbound_messages<>;
+
+  // Full trace of this execution, set only by a local development node. Only
+  // the executor fills it, so its recursion through child_trace is trusted.
+  InvocationFrameTrace *trace;
 };
 
 enum TransactionViewStatus {
