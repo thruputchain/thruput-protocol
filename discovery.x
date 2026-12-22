@@ -7,9 +7,10 @@ namespace hogd {
 
 struct BristleconeQuorumSetSnapshot {
   TimePoint timestamp;
-  BristleconeQuorumSet quorum_set;
+  WireBristleconeQuorumSet quorum_set;
 };
 
+// #[rust(untrusted)]
 struct BristleconeSignedQuorumSetSnapshot {
   ValidatorPublicInfo signer;
   Signature signature;
@@ -21,15 +22,20 @@ struct BristleconeValidatorInfoSnapshot {
   ValidatorPublicInfo validator;
 };
 
+// #[rust(untrusted)]
 struct BristleconeSignedValidatorInfoSnapshot {
   ValidatorPublicInfo signer;
   Signature signature;
   BristleconeValidatorInfoSnapshot validator_snapshot;
 };
 
+// The most validators a discovery snapshot describes. Both lists are in no
+// particular order.
+const kBristleconeMaxKnownValidators = 1000; // #[rust(const=u32)]
+
 struct BristleconeKnownQuorumSets {
-  BristleconeSignedQuorumSetSnapshot quorum_set_snapshots<>;
-  BristleconeSignedValidatorInfoSnapshot validator_snapshots<>;
+  BristleconeSignedQuorumSetSnapshot quorum_set_snapshots<kBristleconeMaxKnownValidators>; // #[rust(untrusted)]
+  BristleconeSignedValidatorInfoSnapshot validator_snapshots<kBristleconeMaxKnownValidators>; // #[rust(untrusted)]
 };
 
 program Discovery

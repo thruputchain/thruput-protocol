@@ -103,10 +103,14 @@ type Model struct {
 	Typedefs  map[string]*Typedef
 	Constants map[string]*Constant
 	Programs  map[string]*Program
+	// Untrusted holds the structs, unions and typedefs that carry a
+	// `#[rust(untrusted)]` marker, on themselves or on a field or arm
+	// inside them: types decoded from untrusted bytes (see bounds.go).
+	Untrusted map[string]bool
 }
 
 func newModel() *Model {
-	return &Model{Structs: map[string]*Struct{}, Enums: map[string]*Enum{}, Unions: map[string]*Union{}, Typedefs: map[string]*Typedef{}, Constants: map[string]*Constant{}, Programs: map[string]*Program{}}
+	return &Model{Structs: map[string]*Struct{}, Enums: map[string]*Enum{}, Unions: map[string]*Union{}, Typedefs: map[string]*Typedef{}, Constants: map[string]*Constant{}, Programs: map[string]*Program{}, Untrusted: map[string]bool{}}
 }
 func qualify(ns, name string) string {
 	if ns == "" {
@@ -117,17 +121,48 @@ func qualify(ns, name string) string {
 
 var (
 	blockComment = regexp.MustCompile(`(?s)/\*.*?\*/`)
-	lineComment  = regexp.MustCompile(`//[^\n]*`)
 	passthrough  = regexp.MustCompile(`(?m)^%[^\n]*$`)
 	tokenPattern = regexp.MustCompile(`[A-Za-z_][A-Za-z_0-9]*|0[xX][0-9a-fA-F]+|-?[0-9][0-9']*|[{}();=,<>&|+\-/\[\]*:]`)
 	identStart   = regexp.MustCompile(`^[A-Za-z_]`)
 )
 
 func tokenize(src string) []string {
-	src = blockComment.ReplaceAllString(src, " ")
-	src = lineComment.ReplaceAllString(src, " ")
+	toks, _ := tokenizeMarked(src)
+	return toks
+}
+
+// untrustedMarker is the comment marker that makes the Rust bindings decode a
+// type only as `xdrs::Untrusted` (thruput-xdr-codegen).
+var untrustedMarker = regexp.MustCompile(`#\[rust\(untrusted\)\]`)
+
+// marker is an untrusted marker: at is the index of the first token after its
+// comment, and trailing means code precedes it on its line.
+type marker struct {
+	at       int
+	trailing bool
+}
+
+// tokenizeMarked tokenizes like the comment-stripping lexer and also returns
+// where the untrusted markers sit. Block comments keep their line breaks, so
+// a line comment stays on the line of the code it follows.
+func tokenizeMarked(src string) ([]string, []marker) {
+	src = blockComment.ReplaceAllStringFunc(src, func(c string) string {
+		return " " + strings.Repeat("\n", strings.Count(c, "\n"))
+	})
 	src = passthrough.ReplaceAllString(src, " ")
-	return tokenPattern.FindAllString(src, -1)
+	var toks []string
+	var marks []marker
+	for _, line := range strings.Split(src, "\n") {
+		code, comment := line, ""
+		if i := strings.Index(line, "//"); i >= 0 {
+			code, comment = line[:i], line[i:]
+		}
+		toks = append(toks, tokenPattern.FindAllString(code, -1)...)
+		if untrustedMarker.MatchString(comment) {
+			marks = append(marks, marker{at: len(toks), trailing: strings.TrimSpace(code) != ""})
+		}
+	}
+	return toks, marks
 }
 
 type parseError struct{ msg string }
@@ -334,8 +369,14 @@ func Parse(src string, m *Model, origin string) (err error) {
 			panic(r)
 		}
 	}()
-	p := parser{c: &cursor{toks: tokenize(src)}, m: m, origin: Origin{originPath(origin)}}
+	toks, marks := tokenizeMarked(src)
+	p := parser{c: &cursor{toks: toks}, m: m, origin: Origin{originPath(origin)}}
 	p.body("")
+	for _, mk := range marks {
+		if k := p.markedDecl(mk); k != "" {
+			m.Untrusted[k] = true
+		}
+	}
 	return nil
 }
 
@@ -343,6 +384,30 @@ type parser struct {
 	c      *cursor
 	m      *Model
 	origin Origin
+	// spans are the token ranges of the structs, unions and typedefs parsed,
+	// for placing untrusted markers.
+	spans []declSpan
+}
+
+// declSpan is a declaration's token range [start, end).
+type declSpan struct {
+	key        string
+	start, end int
+}
+
+// markedDecl returns the struct, union or typedef whose tokens hold the
+// marker's position, or "" for a marker on anything else.
+func (p *parser) markedDecl(mk marker) string {
+	pos := mk.at
+	if mk.trailing {
+		pos = mk.at - 1
+	}
+	for _, s := range p.spans {
+		if s.start <= pos && pos < s.end {
+			return s.key
+		}
+	}
+	return ""
 }
 
 func (p *parser) body(ns string) {
@@ -381,6 +446,7 @@ func putUnique[T any](b map[string]T, k, kind string, v T) {
 	b[k] = v
 }
 func (p *parser) parseStruct(ns string) {
+	start := p.c.i
 	p.c.expect("struct")
 	n := p.c.next()
 	p.c.expect("{")
@@ -393,6 +459,7 @@ func (p *parser) parseStruct(ns string) {
 	p.c.accept(";")
 	k := qualify(ns, n)
 	putUnique(p.m.Structs, k, "struct", &Struct{n, ns, f, p.origin})
+	p.spans = append(p.spans, declSpan{k, start, p.c.i})
 }
 func (p *parser) parseEnum(ns string) {
 	p.c.expect("enum")
@@ -417,6 +484,7 @@ func (p *parser) parseEnum(ns string) {
 	putUnique(p.m.Enums, k, "enum", &Enum{n, ns, cs, p.origin})
 }
 func (p *parser) parseUnion(ns string) {
+	start := p.c.i
 	p.c.expect("union")
 	n := p.c.next()
 	p.c.expect("switch")
@@ -429,13 +497,16 @@ func (p *parser) parseUnion(ns string) {
 	p.c.accept(";")
 	k := qualify(ns, n)
 	putUnique(p.m.Unions, k, "union", &Union{n, ns, d, a, def, p.origin})
+	p.spans = append(p.spans, declSpan{k, start, p.c.i})
 }
 func (p *parser) parseTypedef(ns string) {
+	start := p.c.i
 	p.c.expect("typedef")
 	f := parseDeclaration(p.c)
 	p.c.accept(";")
 	k := qualify(ns, f.Name)
 	putUnique(p.m.Typedefs, k, "typedef", &Typedef{f.Name, ns, f.Type, p.origin})
+	p.spans = append(p.spans, declSpan{k, start, p.c.i})
 }
 func (p *parser) parseConst(ns string) {
 	p.c.expect("const")
@@ -562,6 +633,7 @@ func (m *Model) lookup(ns, n string) (string, bool) {
 	}
 	return got, count == 1
 }
+
 // constLookup resolves v by one level, returning the value as declared and
 // whether v named a constant at all. An unresolvable name returns itself.
 func (m *Model) constLookup(ns, v string) (string, bool) {

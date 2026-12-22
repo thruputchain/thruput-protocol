@@ -18,6 +18,9 @@ XDR protocol files and other common definitions that must be shared between lang
 - `docs/rpc-conventions.md`: the rule for RPC programs: the program-number
   registry, versioning, client negotiation, and the gate. `rpc-gate.txt` lists
   the gated programs.
+- `wire-limits.txt`: the exemptions from the rule that untrusted input reaches
+  only bounded, non-recursive types (the U rules in
+  `scripts/xdrcompat/README.md`), with the declarations still to be bounded.
 - `schemas/health-v1.json`: JSON Schema for the HTTP `/health` response.
 
 ## Usage
@@ -51,5 +54,8 @@ CI also compiles the `.x` files with goxdr, lints `syscalls.yaml`, and runs
 `scripts/xdrcompat`, which compares a change with its base and comments on the
 pull request with any wire-compatibility violation. That check is advisory,
 except for the programs listed in `rpc-gate.txt`: a finding in a gated file
-blocks CI. See `scripts/xdrcompat/README.md` for its rules and
-`docs/rpc-conventions.md` for the gate.
+blocks CI. It also blocks any unbounded `<>` or recursive type that
+untrusted input reaches, unless `wire-limits.txt` exempts it, and an
+exemption has to land in a change of its own. See
+`scripts/xdrcompat/README.md` for its rules and `docs/rpc-conventions.md` for
+the gate.

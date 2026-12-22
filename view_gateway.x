@@ -2,6 +2,7 @@
 
 %#include "network.hh"
 %#include "syscall_error.hh"
+%#include "transaction_trace.hh"
 %#include "types.hh"
 %#include "view.hh"
 
@@ -19,6 +20,9 @@ struct ViewGatewayPayload {
   InvocationFrameOutput output;
   GasAmount gas_consumed;
   TxEmittedEvent events<>;
+  // Full trace of this execution, set only by a local development node. Only
+  // the executor fills it, so its recursion through child_trace is trusted.
+  InvocationFrameTrace *trace;
 };
 
 enum ViewGatewayOutcome {

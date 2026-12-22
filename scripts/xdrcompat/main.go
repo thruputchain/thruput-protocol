@@ -248,6 +248,12 @@ func main() {
 		fmt.Fprintf(os.Stderr, "warning: rpc-gate.txt gates %s, which exists at neither revision\n", f)
 	}
 	findings := GatedCheck(gate, baseModel, headModel)
+	baseLimits, headLimits, enforced, err := LoadWireLimits(*repo, *base, *head)
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "error: %v\n", err)
+		os.Exit(2)
+	}
+	findings = append(findings, CheckWireLimits(baseLimits, headLimits, enforced, baseModel, headModel)...)
 	exitCode := 0
 	for _, f := range findings {
 		if f.Gated {
