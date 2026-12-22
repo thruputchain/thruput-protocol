@@ -72,9 +72,13 @@ struct SignedMissingSlot {
 };
 
 // The envelopes the answering node archived at the slot, in no particular
-// order.
+// order, and the quorum sets their votes were bound to, each once, in no
+// particular order. A vote binds to the quorum set it names by hash, which
+// the asking node may no longer know once the vote's signer has moved to
+// another quorum set.
 struct RepairedSlot {
   BristleconeEnvelopes envelopes;
+  WireBristleconeQuorumSet quorum_sets<kBristleconeMaxSlotQuorumSets>;
 };
 
 // #[rust(untrusted)]
