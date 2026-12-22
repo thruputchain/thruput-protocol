@@ -17,8 +17,7 @@ typedef unsigned int BristleconeCount;
 // parent, so slots are signed.
 typedef hyper BristleconeSlot;
 
-// The most bytes a value has. The coordinator's value, an encoded
-// ConsensusValue, has at most 1112.
+// The most bytes a value has. An encoded ConsensusValue must fit.
 const kBristleconeMaxValueBytes = 2048; // #[rust(const=u32)]
 
 typedef opaque BristleconeValue<kBristleconeMaxValueBytes>;
@@ -98,9 +97,8 @@ struct BristleconeEnvelope {
   Signature signature;
 };
 
-// The most envelopes a slot's backfill answer carries. The kernel keeps at
-// most 5 envelopes of each party at a slot: a proposal, and a vote and an
-// accept in each of SAFE and TIMELY.
+// The most envelopes a slot's backfill answer carries. The kernel keeps at most
+// 5 per party at a slot: a proposal, and a vote and accept in SAFE and TIMELY.
 const kBristleconeMaxSlotEnvelopes = 8192; // #[rust(const=u32)]
 
 typedef BristleconeEnvelope BristleconeEnvelopes<kBristleconeMaxSlotEnvelopes>; // #[rust(untrusted)]

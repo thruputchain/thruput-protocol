@@ -71,7 +71,8 @@ struct SignedMissingSlot {
   MissingSlot missing_slot;
 };
 
-// The envelopes the answering node archived at the slot.
+// The envelopes the answering node archived at the slot, in no particular
+// order.
 struct RepairedSlot {
   BristleconeEnvelopes envelopes;
 };
