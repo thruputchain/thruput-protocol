@@ -50,7 +50,22 @@ enum SchedulerValidationOutcome {
   SchedulerValidationMalformed = 7
 };
 
+// Execution inputs only. The scheduler checks network_hash and block_height
+// against the parent's network and successor height. At height one both
+// batches have one segment if nonempty, and each transaction has an empty
+// NondeterministicProposalData record.
+struct SchedulerValidationInput {
+  NetworkHash network_hash;
+  BlockHeight block_height;
+  ProposalContext context;
+  ProposalTxs transactions;
+};
+
 struct SchedulerValidationBlock {
+  // The scheduler computes the roots and fills in the checked context.
+  // The coordinator compares the complete header before accepting a peer's
+  // proposal, or uses it to construct genesis.
+  ProposalHeader header;
   BlockID block_id;
   ParallelSignedTransactionBatch signed_transactions;
 };
@@ -92,26 +107,6 @@ case SchedulerGetTipOK:
   DbTip db_tip;
 case SchedulerGetTipNoGenesisBlock:
   void;
-};
-
-struct GenesisCeremonyRequest {
-  BlockHeight expected_parent_height;
-  ConsensusValueHash expected_parent_value_hash;
-  ProposalContext context;
-  ParallelSignedTransactionBatch transactions;
-};
-
-enum GenesisCeremonyOutcome {
-  GenesisCeremonyCommitted = 0,
-  GenesisCeremonyParentMismatch = 2,
-  GenesisCeremonyBatchMismatch = 3,
-  GenesisCeremonyInvalidTransaction = 4,
-  GenesisCeremonyExecutionFailed = 5
-};
-
-struct GenesisCeremonyCommit {
-  DbTip db_tip;
-  ProposalTxs proposal_txs;
 };
 
 enum SchedulerTransactionStatus {
@@ -189,19 +184,12 @@ struct SchedulerTransactionOutcome {
 
 typedef SchedulerTransactionOutcome SchedulerTransactionOutcomeBatch<>;
 
-union GenesisCeremonyResult switch (GenesisCeremonyOutcome outcome)
-{
-case GenesisCeremonyCommitted:
-  GenesisCeremonyCommit commit;
-default:
-  void;
-};
-
 // API exposed from the Scheduler for the Coordinator
 program SchedulerCoord
 {
   version SchedulerCoord1
   {
+    // Procedure numbers 5 and 10 are reserved.
     void schedulercoord_null(void) = 0;
 
     CoordinatorRegistrationOutcome schedulercoord_intro_coord(CoordCard) = 1;
@@ -214,14 +202,19 @@ program SchedulerCoord
     void schedulercoord_submit_unvetted(ParallelSignedTransactionBatch) = 2;
     void schedulercoord_submit_vetted(ValidatorID, ParallelSignedTransactionBatch) = 3;
 
-    // schedulercoord_propose asks the scheduler to prepare a proposal (a
-    // block proposal) on top of the given db block.
+    // Select pending transactions and execute them on the given parent.
     SchedulerProposalResult schedulercoord_propose_block(BlockID, ProposalContext) = 4;
 
-    // schedulercoord_validate asks the scheduler to validate a proposal,
-    // and if successful, return the block ID in the db of the validated
-    // block. BlockID is the block onto which the proposal is done.
-    SchedulerValidationResult schedulercoord_validate_block(BlockID, Proposal) = 5;
+    // Validate the block on the given parent. Transactions in a block are
+    // unordered and may execute concurrently. On success, signed_transactions
+    // contains one transaction per input hash, in the same order as
+    // transactions.signed_hash. The candidate awaits commit or discard.
+    SchedulerValidationResult schedulercoord_validate_block(
+      BlockID, SchedulerValidationInput) = 11;
+
+    // Release an unwanted validation candidate. A repeated discard or a
+    // discard after a competing commit has already released it is harmless.
+    void schedulercoord_discard_block(BlockID) = 12;
 
     // Commit the block with block ID. This block must have been previously
     // proposed or validated by the mempool.
@@ -234,9 +227,6 @@ program SchedulerCoord
     SchedulerGetTipResult schedcoord_get_tip(void) = 7;
 
     DbSchedResult schedcoord_load_genesis_configuration(GenesisConfiguration) = 8;
-
-    GenesisCeremonyResult schedulercoord_commit_genesis_ceremony(
-      GenesisCeremonyRequest) = 10;
 
     // Returns transactions from the mempool that have not yet been committed in a block,
     // by their exact signed encoding.
