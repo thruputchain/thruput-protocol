@@ -71,6 +71,9 @@ typedef TxInfo TxInfoBatch<>;
 const kMaxContractAddressesPerEventFilter = 5;
 /// Max filters per query, chosen like `kMaxContractAddressesPerEventFilter`.
 const kMaxEventFiltersPerQuery = 5;
+/// Max topics one position of an `EventTopicFilter` lists, chosen like
+/// `kMaxContractAddressesPerEventFilter`.
+const kMaxTopicsPerPosition = 5;
 
 typedef ContractAddress ContractAddressList<kMaxContractAddressesPerEventFilter>;
 
@@ -85,9 +88,9 @@ typedef ContractAddress ContractAddressList<kMaxContractAddressesPerEventFilter>
 /// specified positions are ignored.  (This is the ethereum getLogs /
 /// stellar-rpc post-#358 semantics.)
 struct EventTopicFilter {
-  Topic topic0<>;
-  Topic topic1<>;
-  Topic topic2<>;
+  Topic topic0<kMaxTopicsPerPosition>;
+  Topic topic1<kMaxTopicsPerPosition>;
+  Topic topic2<kMaxTopicsPerPosition>;
 };
 
 /// A single event-filter predicate: events must be emitted by one of
