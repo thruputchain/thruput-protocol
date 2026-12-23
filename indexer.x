@@ -81,7 +81,7 @@ typedef ContractAddress ContractAddressList<kMaxContractAddressesPerEventFilter>
 ///   - An empty list means "match anything at this position."
 ///   - A non-empty list means "match if the event's topic at this
 ///     position is in this list."  OR within a position, AND across
-///     positions.
+///     positions.  A list's order is deliberately unspecified.
 ///
 /// Partial match: a filter that specifies only topic0 matches events
 /// with more topics.  Extra topics on the event past the filter's
