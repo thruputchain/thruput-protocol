@@ -77,7 +77,6 @@ struct SignedMissingSlot {
 
 // The envelopes the answering node archived at the slot, in no particular
 // order.
-// #[rust(untrusted)]
 struct RepairedSlot {
   BristleconeEnvelopes envelopes;
 };
@@ -85,7 +84,7 @@ struct RepairedSlot {
 // #[rust(untrusted)]
 struct SignedRepairedSlot {
   Signature signature;
-  RepairedSlot repaired_slot; // #[rust(untrusted)]
+  RepairedSlot repaired_slot;
 };
 
 // missing block structures (v2)

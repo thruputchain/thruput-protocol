@@ -16,7 +16,7 @@ struct DisseminatedBasis {
 union MultiplexMessage switch (MultiplexMessageType type)
 {
 case MultiplexMessageSubmittedTxs:
-  SubmittedTransactions submitted; // #[rust(untrusted)]
+  SubmittedTransactions submitted;
 case MultiplexMessageConsensusBasis:
   DisseminatedBasis basis; // #[rust(untrusted)]
 case MultiplexMessageEnvelope:
