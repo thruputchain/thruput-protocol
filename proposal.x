@@ -80,10 +80,9 @@ struct ProposalTxsCommit {
 ///
 /// Does not travel on network: nodes reconstruct it from a `ConsensusValue`
 /// and its `ProposalTxs`.
-// #[rust(no_clone)]
 struct Proposal {
   ProposalHeader header;
-  ProposalTxs transactions;
+  ProposalTxs transactions; // #[rust(arc)]
 };
 
 typedef Proposal *OptProposal;
