@@ -90,9 +90,11 @@ struct SignedRepairedSlot {
 // missing block structures (v2)
 
 // The most spans a block request names. Each covers at least one height, and a
-// catchup asks for at most 1000 heights at a time.
+// catchup asks for at most this many heights at a time.
 const kRepairMaxBlockSpans = 1000; // #[rust(const=u32)]
 
+// Its spans ascend, none empty, each from_block_height above the previous span's
+// to_block_height, so that they name each height once.
 struct MissingBlocks {
   CatchupSpan spans<kRepairMaxBlockSpans>;
 };
