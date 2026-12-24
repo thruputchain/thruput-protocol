@@ -101,7 +101,8 @@ struct DogwoodDelivery {
 // The most routes a routing message carries.
 const kDogwoodMaxRoutes = 32; // #[rust(const=u32)]
 
-// The routes its source disseminates, each rooted at that source.
+// The routes its source disseminates, each rooted at that source, in no
+// particular order.
 // #[rust(untrusted)]
 struct DogwoodRouting {
   DogwoodTree routes<kDogwoodMaxRoutes>;

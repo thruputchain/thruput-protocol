@@ -101,7 +101,7 @@ struct SignedMissingBlocks {
 };
 
 // Blocks at heights that the MissingBlocks it answers names, at most one at
-// each.
+// each, in no particular order.
 // #[rust(untrusted)]
 struct RepairedBlocks {
   CatchupBlock blocks<>;
