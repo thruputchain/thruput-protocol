@@ -7,6 +7,7 @@
 
 namespace hogd {
 
+// #[rust(no_clone)]
 struct CatchupBlock {
   ConsensusBasis consensus_basis;
   ParallelSignedTransactionBatch signed_transactions;
@@ -29,12 +30,13 @@ struct SignedCatchupBlocksRequest {
   CatchupBlocksRequest request;
 };
 
+// #[rust(no_clone)]
 struct CatchupBlocksResult {
   TimePoint timestamp;
   CatchupBlock blocks<>;
 };
 
-// #[rust(untrusted)]
+// #[rust(untrusted)] #[rust(no_clone)]
 struct SignedCatchupBlocksResult {
   ValidatorPublicInfo signer;
   Signature signature;
