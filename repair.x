@@ -52,12 +52,12 @@ struct SignedMissingProposal {
 };
 
 // The basis of the MissingProposal it answers, if the answering node has it.
-// #[rust(untrusted)]
+// #[rust(untrusted)] #[rust(no_clone)]
 struct RepairedProposal {
   ConsensusBasis *basis;
 };
 
-// #[rust(untrusted)]
+// #[rust(untrusted)] #[rust(no_clone)]
 struct SignedRepairedProposal {
   Signature signature;
   RepairedProposal repaired_proposal; // #[rust(untrusted)]
@@ -90,8 +90,14 @@ struct SignedRepairedSlot {
 
 // missing block structures (v2)
 
+// The most spans a block request names. Each covers at least one height, and a
+// catchup asks for at most this many heights at a time.
+const kRepairMaxBlockSpans = 1000; // #[rust(const=u32)]
+
+// Its spans ascend, none empty, each from_block_height above the previous span's
+// to_block_height, so that they name each height once.
 struct MissingBlocks {
-  CatchupSpan spans<>;
+  CatchupSpan spans<kRepairMaxBlockSpans>;
 };
 
 // #[rust(untrusted)]
@@ -103,12 +109,12 @@ struct SignedMissingBlocks {
 
 // Blocks at heights that the MissingBlocks it answers names, at most one at
 // each, in no particular order.
-// #[rust(untrusted)]
+// #[rust(untrusted)] #[rust(no_clone)]
 struct RepairedBlocks {
   CatchupBlock blocks<>;
 };
 
-// #[rust(untrusted)]
+// #[rust(untrusted)] #[rust(no_clone)]
 struct SignedRepairedBlocks {
   Signature signature;
   RepairedBlocks repaired_blocks; // #[rust(untrusted)]
