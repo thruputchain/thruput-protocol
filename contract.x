@@ -213,12 +213,13 @@ typedef opaque ContractEntrypointID[8]; // #[rust(newtype)]
 // Deployed Contract Metadata
 //------------------------------------------------------------------------------
 
-/// Hash and metadata for a contract deployed at an address.
+/// Hash and metadata for a contract deployed at an address, or named by a
+/// contract slot (see `kItemTypeDeployedContractHash`).
 ///
 /// This allows the system to locate and instantiate the contract code
 /// without loading the full contract from storage.
 struct DeployedContractHash {
-  /// SHA-256 hash of the XDR-encoded `Contract` deployed at this address.
+  /// SHA-256 hash of the XDR-encoded `Contract`.
   ///
   /// Computed as `SHA256(XDR(Contract))`, identically to the `contract_hash`
   /// field of `ContractDeploymentHashPreimage`.
