@@ -122,6 +122,9 @@ struct CoordinatorPoolConfig {
   /// How many heights below the committed tip the block pool keeps in
   /// memory.
   unsigned hyper block_pool_hotcold_window;
+  /// How many of the latest committed blocks repair requests can be answered
+  /// from. Must exceed `pipeline_length`.
+  unsigned int repair_window;
 };
 
 /// The configuration of a coordinator: what its command line reads from

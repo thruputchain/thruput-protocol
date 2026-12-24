@@ -83,9 +83,7 @@ unbounded hogd.ParallelBatch.xdr # predates the U rules
 
 # repair.x
 unbounded hogd.MissingBlocks.spans # predates the U rules
-unbounded hogd.MissingTxs.signed_tx_hashes # predates the U rules
 unbounded hogd.RepairedBlocks.blocks # predates the U rules
-unbounded hogd.RepairedTxs.txs # predates the U rules
 
 # repair_deprecated.x
 unbounded hogd.MissingTransactions.signed_tx_hashes # predates the U rules
