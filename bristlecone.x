@@ -103,6 +103,11 @@ const kBristleconeMaxSlotEnvelopes = 8192; // #[rust(const=u32)]
 
 typedef BristleconeEnvelope BristleconeEnvelopes<kBristleconeMaxSlotEnvelopes>; // #[rust(untrusted)]
 
+// The most quorum sets a slot's backfill answer carries: as many as the
+// validators a node knows (kBristleconeMaxKnownValidators), each of which
+// may vote under a quorum set of its own.
+const kBristleconeMaxSlotQuorumSets = 1000; // #[rust(const=u32)]
+
 // A quorum set as it is held, stored and hashed, not as it is sent: a
 // threshold over its parties and inner sets. It is recursive and its lists
 // are unbounded, so peers never send it: a peer sends a

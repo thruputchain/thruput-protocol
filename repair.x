@@ -76,9 +76,11 @@ struct SignedMissingSlot {
 };
 
 // The envelopes the answering node archived at the slot, in no particular
-// order.
+// order, and the quorum sets their votes name, in strictly ascending order of
+// hash.
 struct RepairedSlot {
   BristleconeEnvelopes envelopes;
+  WireBristleconeQuorumSet quorum_sets<kBristleconeMaxSlotQuorumSets>;
 };
 
 // #[rust(untrusted)]
