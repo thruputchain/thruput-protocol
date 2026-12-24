@@ -7,6 +7,7 @@ namespace hogd {
 
 // A "batch" contains a set of proposed transactions.
 
+// #[rust(untrusted)]
 struct SubmittedTransactions {
   ParallelSignedTransactionBatch transactions;
 };

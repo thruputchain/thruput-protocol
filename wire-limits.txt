@@ -18,6 +18,14 @@ recursive bristlecone.BristleconeQuorumSet # local snapshot only; see above
 trusted hogd.ViewGateway.ViewGateway1.viewgateway_view.result # the executor's reply to the operator's own gateway; see above
 trusted hogd.ViewGateway.ViewGateway1.viewgateway_view_batch.result # the executor's reply to the operator's own gateway; see above
 
+# Peers: what one validator sends another. Every type here decodes only as
+# untrusted, so it is checked before it is read.
+peer hogd.Discovery.Discovery2 # validators, over the public listener
+peer hogd.Dogwood.Dogwood1 # validators, over the public listener
+peer hogd.Repair.Repair2 # validators, over the public listener
+peer hogd.DogwoodRouting # the payload of a route transmission
+peer hogd.MultiplexMessage # the payload of a payload transmission
+
 # Unbounded when the U rules arrived. Bound each one, and delete its line.
 
 # auth_rpc.x

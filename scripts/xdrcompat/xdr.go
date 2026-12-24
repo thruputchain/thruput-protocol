@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -107,10 +108,13 @@ type Model struct {
 	// `#[rust(untrusted)]` marker, on themselves or on a field or arm
 	// inside them: types decoded from untrusted bytes (see bounds.go).
 	Untrusted map[string]bool
+	// Marked holds what each of those markers is on: `<type>` for a whole
+	// declaration, `<type>.<field>` for one field or arm.
+	Marked map[string]bool
 }
 
 func newModel() *Model {
-	return &Model{Structs: map[string]*Struct{}, Enums: map[string]*Enum{}, Unions: map[string]*Union{}, Typedefs: map[string]*Typedef{}, Constants: map[string]*Constant{}, Programs: map[string]*Program{}, Untrusted: map[string]bool{}}
+	return &Model{Structs: map[string]*Struct{}, Enums: map[string]*Enum{}, Unions: map[string]*Union{}, Typedefs: map[string]*Typedef{}, Constants: map[string]*Constant{}, Programs: map[string]*Program{}, Untrusted: map[string]bool{}, Marked: map[string]bool{}}
 }
 func qualify(ns, name string) string {
 	if ns == "" {
@@ -375,6 +379,7 @@ func Parse(src string, m *Model, origin string) (err error) {
 	for _, mk := range marks {
 		if k := p.markedDecl(mk); k != "" {
 			m.Untrusted[k] = true
+			m.Marked[p.marked(mk, k)] = true
 		}
 	}
 	return nil
@@ -408,6 +413,27 @@ func (p *parser) markedDecl(mk marker) string {
 		}
 	}
 	return ""
+}
+
+// marked names what a marker inside declaration k is on: k itself, for a marker
+// before it or on a typedef, or else the field or arm it precedes or trails.
+func (p *parser) marked(mk marker, k string) string {
+	for _, s := range p.spans {
+		if s.key == k && (!mk.trailing && mk.at == s.start || p.m.Typedefs[k] != nil) {
+			return k
+		}
+	}
+	toks, at := p.c.toks, mk.at
+	if mk.trailing {
+		at-- // the `;` that ends the field
+		for at > 0 && !slices.Contains([]string{";", "{", ":"}, toks[at-1]) {
+			at--
+		}
+	}
+	for toks[at] == "case" || toks[at] == "default" {
+		at += slices.Index(toks[at:], ":") + 1
+	}
+	return k + "." + parseDeclaration(&cursor{toks: toks[at:]}).Name
 }
 
 func (p *parser) body(ns string) {

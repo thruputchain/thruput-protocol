@@ -9,7 +9,8 @@ import (
 )
 
 // The U rules: on the untrusted surface every `<>` has a bound and no type is
-// recursive (README.md, "Untrusted surface").
+// recursive, and what a peer sends decodes only as untrusted (README.md,
+// "Untrusted surface").
 
 // wireLimitsFile names the programs only trusted daemons call, the types
 // decoded outside any procedure, and the declarations exempted on purpose.
@@ -20,12 +21,13 @@ type WireLimits struct {
 	Trusted   map[uint32]string // program number -> reason
 	TrustedAt map[string]string // procedure argument or result -> reason
 	Roots     map[string]string // qualified type -> reason
+	Peers     map[string]string // program version or qualified type -> reason
 	Unbounded map[string]string // declaration (see wireSurface) -> reason
 	Recursive map[string]string // qualified type -> reason
 }
 
 func newWireLimits() *WireLimits {
-	return &WireLimits{Trusted: map[uint32]string{}, TrustedAt: map[string]string{}, Roots: map[string]string{}, Unbounded: map[string]string{}, Recursive: map[string]string{}}
+	return &WireLimits{Trusted: map[uint32]string{}, TrustedAt: map[string]string{}, Roots: map[string]string{}, Peers: map[string]string{}, Unbounded: map[string]string{}, Recursive: map[string]string{}}
 }
 
 // procedureSlot matches the name of one procedure's argument or result, as
@@ -69,6 +71,9 @@ func ParseWireLimits(text string) (*WireLimits, error) {
 		case "root":
 			_, dup = l.Roots[name]
 			l.Roots[name] = reason
+		case "peer":
+			_, dup = l.Peers[name]
+			l.Peers[name] = reason
 		case "unbounded":
 			_, dup = l.Unbounded[name]
 			l.Unbounded[name] = reason
@@ -76,7 +81,7 @@ func ParseWireLimits(text string) (*WireLimits, error) {
 			_, dup = l.Recursive[name]
 			l.Recursive[name] = reason
 		default:
-			return nil, fmt.Errorf("%s: unknown directive %q (want trusted, root, unbounded or recursive)", where, directive)
+			return nil, fmt.Errorf("%s: unknown directive %q (want trusted, root, peer, unbounded or recursive)", where, directive)
 		}
 		if dup {
 			return nil, fmt.Errorf("%s: duplicate `%s %s`", where, directive, name)
@@ -120,7 +125,7 @@ func LoadWireLimits(repo, base, head string) (b, h *WireLimits, enforced bool, e
 }
 
 // effectiveLimits returns the limits in force: exemptions both revisions
-// list, roots either lists, or the head's file before the base has one.
+// list, roots and peers either lists, or the head's file before the base has one.
 func effectiveLimits(base, head *WireLimits, enforced bool) *WireLimits {
 	if !enforced {
 		return head
@@ -151,6 +156,12 @@ func effectiveLimits(base, head *WireLimits, enforced bool) *WireLimits {
 	}
 	for k, r := range head.Roots {
 		e.Roots[k] = r
+	}
+	for k, r := range base.Peers {
+		e.Peers[k] = r
+	}
+	for k, r := range head.Peers {
+		e.Peers[k] = r
 	}
 	return e
 }
@@ -475,6 +486,101 @@ func procedureSlots(m *Model, l *WireLimits) map[string]bool {
 	return out
 }
 
+// peerSlot is an argument or result of a `peer` program version, or a type
+// named by `peer` itself.
+type peerSlot struct{ name, typ, origin string }
+
+// peerSlots returns what `peer name` covers, and whether it names anything.
+func peerSlots(m *Model, name string) ([]peerSlot, bool) {
+	if m.hasType(name) {
+		return []peerSlot{{name, name, m.typeOrigin(name)}}, true
+	}
+	for pk, p := range m.Programs {
+		for _, v := range p.Versions {
+			if pk+"."+v.Name != name {
+				continue
+			}
+			var out []peerSlot
+			add := func(at string, t TypeSpec, origin string) {
+				if t.Base == "void" {
+					return
+				}
+				k, _ := m.lookup(p.Namespace, t.Base)
+				out = append(out, peerSlot{at, k, origin})
+			}
+			for _, n := range sortedIntKeys(v.Procs) {
+				pr := v.Procs[n]
+				at := name + "." + pr.Name
+				for i, a := range pr.Args {
+					add(fmt.Sprintf("%s.arg%d", at, i+1), a, pr.Origin.Path)
+				}
+				add(at+".result", pr.Ret, pr.Origin.Path)
+			}
+			return out, true
+		}
+	}
+	return nil, false
+}
+
+// bareIn returns the first declaration of type k that a peer fills and that
+// decodes without `Untrusted`, or "" if there is none.
+func (m *Model) bareIn(k string, seen map[string]bool) string {
+	if m.Marked[k] || seen[k] {
+		return ""
+	}
+	seen[k] = true
+	field := func(ns string, f Field) string {
+		at := k + "." + f.Name
+		if m.Marked[at] || f.Type.Base == "void" {
+			return ""
+		}
+		if t, ok := m.lookup(ns, f.Type.Base); ok && m.hasType(t) {
+			return m.bareIn(t, seen)
+		}
+		return at
+	}
+	if d := m.Typedefs[k]; d != nil {
+		if t, ok := m.lookup(d.Namespace, d.Type.Base); ok && m.hasType(t) {
+			return m.bareIn(t, seen)
+		}
+		return k
+	}
+	if d := m.Structs[k]; d != nil {
+		for _, f := range d.Fields {
+			if bare := field(d.Namespace, f); bare != "" {
+				return bare
+			}
+		}
+		return ""
+	}
+	if d := m.Unions[k]; d != nil {
+		for _, a := range d.Arms {
+			if bare := field(d.Namespace, a.Field); bare != "" {
+				return bare
+			}
+		}
+		if d.Default != nil {
+			return field(d.Namespace, *d.Default)
+		}
+		return ""
+	}
+	return k // an enum or a built-in type
+}
+
+func (m *Model) typeOrigin(k string) string {
+	switch {
+	case m.Structs[k] != nil:
+		return m.Structs[k].Origin.Path
+	case m.Unions[k] != nil:
+		return m.Unions[k].Origin.Path
+	case m.Typedefs[k] != nil:
+		return m.Typedefs[k].Origin.Path
+	case m.Enums[k] != nil:
+		return m.Enums[k].Origin.Path
+	}
+	return ""
+}
+
 func programNumbers(m *Model) map[uint32]bool {
 	o := map[uint32]bool{}
 	for _, p := range m.Programs {
@@ -559,6 +665,19 @@ func CheckWireLimits(base, head *WireLimits, enforced bool, baseModel, headModel
 		_, inHead := head.Roots[k]
 		f.Gated = enforced && inHead
 		out = append(out, f)
+	}
+
+	for _, k := range sortedKeys(l.Peers) {
+		slots, ok := peerSlots(headModel, k)
+		if !ok {
+			_, inHead := head.Peers[k]
+			out = append(out, Finding{Rule: "U3", Subject: "peer " + k, Detail: "it names no program version and no type, so it guards nothing", Remedy: "name a version as `<namespace>.<program>.<version>` or a type as `<namespace>.<name>`, or delete the line", HeadOrigin: wireLimitsFile, Gated: enforced && inHead})
+		}
+		for _, s := range slots {
+			if bare := headModel.bareIn(s.typ, map[string]bool{}); bare != "" {
+				out = append(out, Finding{Rule: "U4", Subject: s.name, Detail: fmt.Sprintf("a peer sends it, and `%s` decodes without a check", bare), Remedy: "mark its type `// #[rust(untrusted)]`, and give the type a `Validate` impl in thruput-protocol-rs", HeadOrigin: s.origin, Gated: enforced})
+			}
+		}
 	}
 	return out
 }

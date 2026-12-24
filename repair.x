@@ -24,6 +24,8 @@ struct SignedMissingTxs {
   MissingTxs missing_txs;
 };
 
+// The transactions of the MissingTxs it answers, in its order.
+// #[rust(untrusted)]
 struct RepairedTxs {
   SignedTransaction txs<>;
 };
@@ -31,7 +33,7 @@ struct RepairedTxs {
 // #[rust(untrusted)]
 struct SignedRepairedTxs {
   Signature signature;
-  RepairedTxs repaired_txs;
+  RepairedTxs repaired_txs; // #[rust(untrusted)]
 };
 
 // missing proposal structures (v2)
@@ -48,6 +50,8 @@ struct SignedMissingProposal {
   MissingProposal missing_proposal;
 };
 
+// The basis of the MissingProposal it answers, if the answering node has it.
+// #[rust(untrusted)]
 struct RepairedProposal {
   ConsensusBasis *basis;
 };
@@ -55,7 +59,7 @@ struct RepairedProposal {
 // #[rust(untrusted)]
 struct SignedRepairedProposal {
   Signature signature;
-  RepairedProposal repaired_proposal;
+  RepairedProposal repaired_proposal; // #[rust(untrusted)]
 };
 
 // missing slot structures (v2)
@@ -73,6 +77,7 @@ struct SignedMissingSlot {
 
 // The envelopes the answering node archived at the slot, in no particular
 // order.
+// #[rust(untrusted)]
 struct RepairedSlot {
   BristleconeEnvelopes envelopes;
 };
@@ -80,7 +85,7 @@ struct RepairedSlot {
 // #[rust(untrusted)]
 struct SignedRepairedSlot {
   Signature signature;
-  RepairedSlot repaired_slot;
+  RepairedSlot repaired_slot; // #[rust(untrusted)]
 };
 
 // missing block structures (v2)
@@ -96,6 +101,9 @@ struct SignedMissingBlocks {
   MissingBlocks missing_blocks;
 };
 
+// Blocks at heights that the MissingBlocks it answers names, at most one at
+// each.
+// #[rust(untrusted)]
 struct RepairedBlocks {
   CatchupBlock blocks<>;
 };
@@ -103,7 +111,7 @@ struct RepairedBlocks {
 // #[rust(untrusted)]
 struct SignedRepairedBlocks {
   Signature signature;
-  RepairedBlocks repaired_blocks;
+  RepairedBlocks repaired_blocks; // #[rust(untrusted)]
 };
 
 program Repair

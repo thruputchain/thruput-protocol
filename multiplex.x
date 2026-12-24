@@ -7,12 +7,18 @@ enum MultiplexMessageType {
   MultiplexMessageEnvelope = 3,
 };
 
+// A basis that a validator disseminates.
+// #[rust(untrusted)]
+struct DisseminatedBasis {
+  ConsensusBasis basis;
+};
+
 union MultiplexMessage switch (MultiplexMessageType type)
 {
 case MultiplexMessageSubmittedTxs:
-  SubmittedTransactions submitted;
+  SubmittedTransactions submitted; // #[rust(untrusted)]
 case MultiplexMessageConsensusBasis:
-  ConsensusBasis basis;
+  DisseminatedBasis basis; // #[rust(untrusted)]
 case MultiplexMessageEnvelope:
   BristleconeEnvelope envelope; // #[rust(untrusted)]
 default:

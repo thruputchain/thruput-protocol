@@ -137,8 +137,13 @@ On input from peers and clients, either one can crash the receiver.
   #319.
 - **U3**: an exemption in `wire-limits.txt` that holds nothing: its
   declaration is bounded or gone, its cycle is broken, its program or
-  procedure is gone, or its root names no type. A `trusted` argument or
-  result of a program that is itself trusted also holds nothing.
+  procedure is gone, or its root or peer names nothing. A `trusted` argument
+  or result of a program that is itself trusted also holds nothing.
+- **U4**: something a `peer` line covers that decodes without a check. Each
+  argument and result of a `peer` program version, and each `peer` type, must
+  be marked `#[rust(untrusted)]`, or hold only fields and arms that are. The
+  Rust bindings then decode it as `xdrs::Untrusted`, which gives the value up
+  only through its `Validate` impl.
 
 **`wire-limits.txt`** at the repository root holds one directive per line,
 each with a reason. A directive without one is a load error (exit 2).
@@ -147,6 +152,8 @@ each with a reason. A directive without one is a load error (exit 2).
 trusted 0x7ee79998 # scheduler <-> DB, localhost only
 trusted hogd.Svc.Svc1.svc_call.result # only our own daemon replies
 root hogd.Frame # decoded from stream frames
+peer hogd.Repair.Repair2 # one validator asks another
+peer hogd.Gossip # decoded from a broadcast payload
 unbounded hogd.ContractBlob.data # contract code; kDefaultMaxContractSizeBytes is checked after decode
 recursive hogd.Expr # bounded by kMaxExprDepth before decode
 ```
@@ -163,6 +170,7 @@ recursive hogd.Expr # bounded by kMaxExprDepth before decode
   what that side sends: a result is what the server sends the client. Trust
   the narrowest one that holds. A type the trusted side shares with an
   untrusted one stays on the surface.
+- `peer` takes a program version, `<program>.<version>`, or a type.
 - A `recursive` exemption must name every type in the cycle. A type that
   joins an exempted cycle is a new finding.
 
@@ -175,8 +183,8 @@ from both revisions with git:
   the exemption lands first, on its own, and is reviewed as such. A change can
   delete an exemption, and then the declaration must be bounded in the same
   change.
-- **Removing a root needs a change of its own.** A root holds when either
-  revision lists it, so a change can add a root but cannot drop one.
+- **Removing a root or a peer needs a change of its own.** It holds when either
+  revision lists it, so a change can add one but cannot drop one.
 - **A fix has to delete its exemption.** A change that bounds or removes an
   exempted declaration must also delete its line: a U3 finding, gated. A stale
   line left in place would silently exempt a later regression. A line that
