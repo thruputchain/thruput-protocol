@@ -51,12 +51,12 @@ struct SignedMissingProposal {
 };
 
 // The basis of the MissingProposal it answers, if the answering node has it.
-// #[rust(untrusted)] #[rust(no_clone)]
+// #[rust(untrusted)]
 struct RepairedProposal {
-  ConsensusBasis *basis;
+  ConsensusBasis *basis; // #[rust(arc)]
 };
 
-// #[rust(untrusted)] #[rust(no_clone)]
+// #[rust(untrusted)]
 struct SignedRepairedProposal {
   Signature signature;
   RepairedProposal repaired_proposal; // #[rust(untrusted)]
@@ -108,12 +108,12 @@ struct SignedMissingBlocks {
 
 // Blocks at heights that the MissingBlocks it answers names, at most one at
 // each, in no particular order.
-// #[rust(untrusted)] #[rust(no_clone)]
+// #[rust(untrusted)]
 struct RepairedBlocks {
   CatchupBlock blocks<>;
 };
 
-// #[rust(untrusted)] #[rust(no_clone)]
+// #[rust(untrusted)]
 struct SignedRepairedBlocks {
   Signature signature;
   RepairedBlocks repaired_blocks; // #[rust(untrusted)]
