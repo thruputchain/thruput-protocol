@@ -75,8 +75,9 @@ struct SignedMissingSlot {
   MissingSlot missing_slot;
 };
 
-// The envelopes the answering node archived at the slot, in no particular
-// order.
+// The envelopes the answering node archived at the slot and at its latest
+// commit above it, and its own acceptances of TIMELY with a value above both,
+// in no particular order (see bristlecone's simplex/doc/BACKFILL.md).
 struct RepairedSlot {
   BristleconeEnvelopes envelopes;
 };
