@@ -234,8 +234,8 @@ program SchedulerCoord
     DbSchedResult schedcoord_load_genesis_configuration(GenesisConfiguration) = 8;
 
     // Returns transactions from the mempool that have not yet been committed in a block,
-    // by their exact signed encoding.
-    OptSignedTransactionBatch schedcoord_lookup_transactions(SignedTransactionHashBatch) = 100;
+    // by the hash of their exact signed encoding. A set too large for one reply is absent too.
+    OptEncodedTransactions schedcoord_lookup_transactions(SignedTransactionHashBatch) = 100;
 
     // Returns one pending or recent outcome per input hash (same order).
     SchedulerTransactionOutcomeBatch schedcoord_lookup_transaction_outcomes(TransactionHashBatch) = 101;

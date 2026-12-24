@@ -283,6 +283,24 @@ typedef TransactionHash TransactionHashBatch<>;
 /// A batch of signed transaction hashes.
 typedef SignedTransactionHash SignedTransactionHashBatch<>;
 
+/// The largest number of transactions in a block.
+const kMaxBlockTransactions = 1000000; // #[rust(const=u32)]
+
+/// The largest encoded size of the transactions in one [`EncodedTransactions`],
+/// which with their lengths fits the nodes' 1 GB limit on an RPC message.
+const kMaxEncodedTransactionBytes = 900000000; // #[rust(const=u32)]
+
+/// Signed transactions as their XDR encodings, back to back; the lengths find
+/// each without decoding. A receiver checks that they add up to `encodings`.
+struct EncodedTransactions {
+  /// The encoded size in bytes of each [`SignedTransaction`], in order.
+  unsigned int lengths<kMaxBlockTransactions>;
+  opaque encodings<kMaxEncodedTransactionBytes>;
+};
+
+/// Every transaction asked for, in that order, or none if any is missing.
+typedef EncodedTransactions *OptEncodedTransactions;
+
 //------------------------------------------------------------------------------
 // Proposed Transactions and Nondeterministic Data
 //------------------------------------------------------------------------------
