@@ -119,6 +119,33 @@ struct SignedRepairedBlocks {
   RepairedBlocks repaired_blocks; // #[rust(untrusted)]
 };
 
+// missing consensus value structures (v2)
+
+// The most values a request asks for, and so the most a reply holds.
+const kRepairMaxValues = 1000; // #[rust(const=u32)]
+
+// Asks for the value at block_height that hashes to value_hash, then its
+// ancestors: max_values in all, from 1 to kRepairMaxValues.
+struct MissingValues {
+  BlockHeight block_height;
+  ConsensusValueHash value_hash;
+  unsigned int max_values;
+};
+
+// #[rust(untrusted)]
+struct SignedMissingValues {
+  ValidatorID signer;
+  Signature signature;
+  MissingValues missing_values;
+};
+
+// Newest first, each the parent of the one before it. Fewer than max_values if
+// the answering node has no more, none if it does not have the first.
+// #[rust(untrusted)]
+struct RepairedValues {
+  ConsensusValue values<kRepairMaxValues>;
+};
+
 program Repair
 {
   version Repair2
@@ -134,6 +161,8 @@ program Repair
     RepairedSlot repair_missing_slot(SignedMissingSlot) = 30;
 
     RepairedBlocks repair_missing_blocks(SignedMissingBlocks) = 40;
+
+    RepairedValues repair_missing_values(SignedMissingValues) = 50;
   }
   = 2;
 }
