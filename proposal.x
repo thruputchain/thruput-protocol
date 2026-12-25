@@ -18,6 +18,7 @@ namespace hogd {
 /// missing and fetches the proposer's encoding.
 ///
 /// Travels on network.
+// #[rust(no_clone)]
 struct ProposalTxs {
   ExtensionPoint ext;
 
@@ -79,6 +80,7 @@ struct ProposalTxsCommit {
 ///
 /// Does not travel on network: nodes reconstruct it from a `ConsensusValue`
 /// and its `ProposalTxs`.
+// #[rust(no_clone)]
 struct Proposal {
   ProposalHeader header;
   ProposalTxs transactions;

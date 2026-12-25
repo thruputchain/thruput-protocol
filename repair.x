@@ -24,6 +24,8 @@ struct SignedMissingTxs {
   MissingTxs missing_txs;
 };
 
+// The transactions of the MissingTxs it answers, in its order.
+// #[rust(untrusted)]
 struct RepairedTxs {
   SignedTransaction txs<>;
 };
@@ -31,7 +33,7 @@ struct RepairedTxs {
 // #[rust(untrusted)]
 struct SignedRepairedTxs {
   Signature signature;
-  RepairedTxs repaired_txs;
+  RepairedTxs repaired_txs; // #[rust(untrusted)]
 };
 
 // missing proposal structures (v2)
@@ -48,14 +50,16 @@ struct SignedMissingProposal {
   MissingProposal missing_proposal;
 };
 
+// The basis of the MissingProposal it answers, if the answering node has it.
+// #[rust(untrusted)] #[rust(no_clone)]
 struct RepairedProposal {
   ConsensusBasis *basis;
 };
 
-// #[rust(untrusted)]
+// #[rust(untrusted)] #[rust(no_clone)]
 struct SignedRepairedProposal {
   Signature signature;
-  RepairedProposal repaired_proposal;
+  RepairedProposal repaired_proposal; // #[rust(untrusted)]
 };
 
 // missing slot structures (v2)
@@ -85,8 +89,14 @@ struct SignedRepairedSlot {
 
 // missing block structures (v2)
 
+// The most spans a block request names. Each covers at least one height, and a
+// catchup asks for at most this many heights at a time.
+const kRepairMaxBlockSpans = 1000; // #[rust(const=u32)]
+
+// Its spans ascend, none empty, each from_block_height above the previous span's
+// to_block_height, so that they name each height once.
 struct MissingBlocks {
-  CatchupSpan spans<>;
+  CatchupSpan spans<kRepairMaxBlockSpans>;
 };
 
 // #[rust(untrusted)]
@@ -96,14 +106,17 @@ struct SignedMissingBlocks {
   MissingBlocks missing_blocks;
 };
 
+// Blocks at heights that the MissingBlocks it answers names, at most one at
+// each, in no particular order.
+// #[rust(untrusted)] #[rust(no_clone)]
 struct RepairedBlocks {
   CatchupBlock blocks<>;
 };
 
-// #[rust(untrusted)]
+// #[rust(untrusted)] #[rust(no_clone)]
 struct SignedRepairedBlocks {
   Signature signature;
-  RepairedBlocks repaired_blocks;
+  RepairedBlocks repaired_blocks; // #[rust(untrusted)]
 };
 
 program Repair

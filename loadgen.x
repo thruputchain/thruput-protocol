@@ -35,6 +35,7 @@ struct LoadgenSuccessResult {
   LoadgenContextID context_id;
 };
 
+// #[rust(no_clone)]
 struct LoadgenExtension {
   ParallelSignedTransactionBatch work_txs;
 };
@@ -53,6 +54,7 @@ default:
   void;
 };
 
+// #[rust(no_clone)]
 union LoadgenExtensionResult switch (LoadgenRPCError error)
 {
 case kLoadgenRPCErrorOK:
