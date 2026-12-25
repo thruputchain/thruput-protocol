@@ -47,6 +47,7 @@ struct ConsensusValue {
 /// Consensus agrees only on `value`; the basis has no consensus identity of its own.
 ///
 /// Travels on network.
+// #[rust(no_clone)]
 struct ConsensusBasis {
   ExtensionPoint ext;
   ConsensusValue value;
