@@ -18,6 +18,9 @@ type TypeSpec struct {
 	Base    string
 	Pointer bool
 	Suffix  string
+	// Inline holds the member types of an anonymous struct or union, whose
+	// Base is its rendered text.
+	Inline []TypeSpec
 }
 
 func (t TypeSpec) String() string {
@@ -241,7 +244,8 @@ func parseSuffix(c *cursor) string {
 	return o + b.String() + cl
 }
 func parseTypeSpec(c *cursor) TypeSpec {
-	t := TypeSpec{Base: parseTypeOrInline(c)}
+	t := TypeSpec{}
+	t.Base, t.Inline = parseTypeOrInline(c)
 	t.Pointer = c.accept("*")
 	t.Suffix = parseSuffix(c)
 	return t
@@ -274,18 +278,20 @@ func parseValue(c *cursor, stops ...string) string {
 	}
 	return b.String()
 }
-func parseTypeOrInline(c *cursor) string {
+func parseTypeOrInline(c *cursor) (string, []TypeSpec) {
 	if c.peek(0) == "struct" && c.peek(1) == "{" {
 		c.next()
 		c.expect("{")
 		var f []string
+		var members []TypeSpec
 		for c.peek(0) != "" && c.peek(0) != "}" {
 			d := parseDeclaration(c)
 			f = append(f, d.Type.String())
+			members = append(members, d.Type)
 			c.accept(";")
 		}
 		c.expect("}")
-		return "struct{" + strings.Join(f, ";") + "}"
+		return "struct{" + strings.Join(f, ";") + "}", members
 	}
 	if c.peek(0) == "union" && c.peek(1) == "switch" {
 		c.next()
@@ -296,7 +302,14 @@ func parseTypeOrInline(c *cursor) string {
 		c.expect("{")
 		a, def := parseArms(c)
 		c.expect("}")
-		return "union<" + d.Type.String() + ">{" + strings.Join(canonicalArms(a, def), ",") + "}"
+		members := []TypeSpec{d.Type}
+		for _, arm := range a {
+			members = append(members, arm.Field.Type)
+		}
+		if def != nil {
+			members = append(members, def.Type)
+		}
+		return "union<" + d.Type.String() + ">{" + strings.Join(canonicalArms(a, def), ",") + "}", members
 	}
 	if c.peek(0) == "enum" && c.peek(1) == "{" {
 		c.next()
@@ -312,9 +325,9 @@ func parseTypeOrInline(c *cursor) string {
 			c.accept(",")
 		}
 		c.expect("}")
-		return "enum{" + strings.Join(cs, ",") + "}"
+		return "enum{" + strings.Join(cs, ",") + "}", nil
 	}
-	return parseBase(c)
+	return parseBase(c), nil
 }
 func parseArms(c *cursor) ([]Arm, *Field) {
 	var a []Arm

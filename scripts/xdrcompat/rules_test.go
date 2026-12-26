@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -641,21 +642,21 @@ func TestGateIgnoresUngatedFiles(t *testing.T) {
 func TestGateDropsRetiredVersion(t *testing.T) {
 	base := model(t, map[string]string{"operator.x": "program Operator { version Operator1 { void ping(void)=1; }=1; version Operator2 { void ping(void)=1; }=2; }=0x20000000;"})
 	head := model(t, map[string]string{"operator.x": "program Operator { version Operator2 { void ping(void)=1; }=2; }=0x20000000;"})
-	if got := ApplyGate(mustGate(t, "gate operator.x\nretired 0x20000000 1\n"), Check(base, head)); len(got) != 0 {
+	if got := ApplyGate(mustGate(t, "gate operator.x\nretired 0x20000000 1 # drained\n"), Check(base, head)); len(got) != 0 {
 		t.Fatalf("retired version must be dropped: %#v", got)
 	}
 	got := ApplyGate(mustGate(t, "gate operator.x\n"), Check(base, head))
-	if len(got) != 1 || got[0].Rule != "R7" || got[0].Program != "Operator" || got[0].ProgramNumber != 0x20000000 || got[0].Version != 1 || !got[0].Gated {
+	if len(got) != 1 || got[0].Rule != "R7" || got[0].Program != "Operator" || got[0].ProgramNumber == nil || *got[0].ProgramNumber != 0x20000000 || got[0].Version == nil || *got[0].Version != 1 || !got[0].Gated {
 		t.Fatalf("want one gated R7 for Operator 1: %#v", got)
 	}
 }
 
 func TestParseGate(t *testing.T) {
-	g := mustGate(t, "# header\n\ngate operator.x  # trailing\nretired 0x20000000 1\n  retired 536870912 3\n")
+	g := mustGate(t, "# header\n\ngate operator.x  # trailing\nretired 0x20000000 1 # drained\n  retired 536870912 3 # superseded\n")
 	if !g.Files["operator.x"] || len(g.Files) != 1 || !g.Retired[0x20000000][1] || !g.Retired[0x20000000][3] {
 		t.Fatalf("parsed: %#v", g)
 	}
-	for _, bad := range []string{"frobnicate x.x\n", "gate\n", "retired 0x20000000\n", "retired 0x20000000 x\n", "retired Operator 1\n", "gate a.x b.x\n"} {
+	for _, bad := range []string{"frobnicate x.x\n", "gate\n", "retired 0x20000000\n", "retired 0x20000000 1\n", "retired 0x20000000 1 #\n", "retired 0x20000000 x # bad\n", "retired Operator 1 # bad\n", "allow-versions 0x20000000 3\n", "allow-versions 0x20000000 0 # bad\n", "gate a.x b.x\n"} {
 		if _, err := ParseGate(bad); err == nil {
 			t.Fatalf("%q should be an error", bad)
 		}
@@ -800,8 +801,8 @@ func TestLoadGateUnionsBaseAndHead(t *testing.T) {
 
 func TestLoadGateRetiredComesFromHeadOnly(t *testing.T) {
 	d := gateRepo(t)
-	base := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 7\n")
-	head := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 1\n")
+	base := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 7 # old\n")
+	head := commitFile(t, d, "rpc-gate.txt", "gate operator.x\nretired 0x20000000 1 # drained\n")
 	g, err := LoadGate(d, base, head)
 	if err != nil || !g.Retired[0x20000000][1] || g.Retired[0x20000000][7] {
 		t.Fatalf("retired is head-only: %v %#v", err, g)
@@ -845,8 +846,8 @@ func TestRetirementIsKeyedByProgramNumber(t *testing.T) {
 		"a.x": "namespace A { program P { version P2 { void ping(void)=1; }=2; }=0x20000001; }",
 		"b.x": "namespace B { program P { version P2 { void ping(void)=1; }=2; }=0x20000002; }",
 	})
-	got := ApplyGate(mustGate(t, "gate a.x\ngate b.x\nretired 0x20000001 1\n"), Check(base, head))
-	if len(got) != 1 || got[0].ProgramNumber != 0x20000002 || !got[0].Gated {
+	got := ApplyGate(mustGate(t, "gate a.x\ngate b.x\nretired 0x20000001 1 # drained\n"), Check(base, head))
+	if len(got) != 1 || got[0].ProgramNumber == nil || *got[0].ProgramNumber != 0x20000002 || !got[0].Gated {
 		t.Fatalf("retiring A's version must leave B's finding: %#v", got)
 	}
 }
@@ -897,5 +898,213 @@ func TestGatedEnumGainingACaseIsGated(t *testing.T) {
 	}
 	if got := GatedCheck(mustGate(t, "gate other.x\n"), base, head); len(got) != 0 {
 		t.Fatalf("added cases in ungated files are not findings: %#v", got)
+	}
+}
+
+func TestGatedProgramTransitiveEnumAdditionIsGated(t *testing.T) {
+	base := model(t, map[string]string{
+		"enums.x":  "enum Code { OK = 0 }; enum Unused { A = 0 };",
+		"shared.x": "struct Wrap { Code code; };",
+		"gw.x":     "program Gw { version Gw1 { Wrap get(void) = 1; } = 1; } = 0x20000001;",
+	})
+	head := model(t, map[string]string{
+		"enums.x":  "enum Code { OK = 0, NEW = 1 }; enum Unused { A = 0, B = 1 };",
+		"shared.x": "struct Wrap { Code code; };",
+		"gw.x":     "program Gw { version Gw1 { Wrap get(void) = 1; } = 1; } = 0x20000001;",
+	})
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R4" || got[0].Subject != "enum Code" || !got[0].Gated || !strings.Contains(got[0].Detail, "reachable from gated program Gw") {
+		t.Fatalf("want one gated R4 for reachable enum Code only: %#v", got)
+	}
+}
+
+func TestGateProgramSeparatesTwoProgramsInOneFile(t *testing.T) {
+	base := model(t, map[string]string{
+		"indexer.x": `
+			program Explorer { version E1 { int get(void) = 1; } = 1; } = 0x4321aaaa;
+			program EventIdx { version V1 { int pull(void) = 1; } = 1; } = 0x4321aaac;
+		`,
+	})
+	head := model(t, map[string]string{
+		"indexer.x": `
+			program Explorer { version E1 { hyper get(void) = 1; } = 1; } = 0x4321aaaa;
+			program EventIdx { version V1 { hyper pull(void) = 1; } = 1; } = 0x4321aaac;
+		`,
+	})
+	got := GatedCheck(mustGate(t, "gate program 0x4321aaaa\n"), base, head)
+	var gated, advisory int
+	for _, f := range got {
+		if f.Gated {
+			gated++
+			if !strings.HasPrefix(f.Subject, "Explorer.") {
+				t.Fatalf("unexpected gated finding: %#v", f)
+			}
+		} else {
+			advisory++
+		}
+	}
+	if gated != 1 || advisory != 1 {
+		t.Fatalf("want 1 gated and 1 advisory, got %#v", got)
+	}
+}
+
+func TestVersionLifecycleMaxLiveAndAllowVersions(t *testing.T) {
+	base := model(t, map[string]string{
+		"gw.x": `program Gw {
+			version Gw1 { int f1(void) = 1; } = 1;
+			version Gw2 { int f2(void) = 1; } = 2;
+		} = 0x20000001;`,
+	})
+	head := model(t, map[string]string{
+		"gw.x": `program Gw {
+			version Gw1 { int f1(void) = 1; } = 1;
+			version Gw2 { int f2(void) = 1; } = 2;
+			version Gw3 { int f3(void) = 1; } = 3;
+		} = 0x20000001;`,
+	})
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R9" || !got[0].Gated {
+		t.Fatalf("want 1 gated R9 for 3 live versions: %#v", got)
+	}
+	if got := GatedCheck(mustGate(t, "gate gw.x\nallow-versions 0x20000001 3 # long client migration\n"), base, head); len(got) != 0 {
+		t.Fatalf("allow-versions override should permit 3 live versions: %#v", got)
+	}
+}
+
+func TestRetiredVersionCannotBeReused(t *testing.T) {
+	base := model(t, map[string]string{
+		"gw.x": `program Gw { version Gw2 { int f2(void) = 1; } = 2; } = 0x20000001;`,
+	})
+	head := model(t, map[string]string{
+		"gw.x": `program Gw {
+			version Gw1 { int f1(void) = 1; } = 1;
+			version Gw2 { int f2(void) = 1; } = 2;
+		} = 0x20000001;`,
+	})
+	got := GatedCheck(mustGate(t, "gate gw.x\nretired 0x20000001 1 # dropped in v0.2.0\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R10" || !got[0].Gated || !strings.Contains(got[0].Detail, "cannot be reused") {
+		t.Fatalf("want gated R10 for reused retired version: %#v", got)
+	}
+}
+
+func TestReachableEnumCaseRemovalAndRenumberAreGated(t *testing.T) {
+	files := func(code string) map[string]string {
+		return map[string]string{
+			"enums.x": "enum Code { " + code + " }; enum Unused { A = 0, B = 1 };",
+			"gw.x":    "program Gw { version Gw1 { Code get(void) = 1; } = 1; } = 0x20000001;",
+		}
+	}
+	base := model(t, files("OK = 0, BAD = 1"))
+	for name, code := range map[string]string{"removed": "OK = 0", "renumbered": "OK = 0, BAD = 2"} {
+		got := GatedCheck(mustGate(t, "gate program 0x20000001\n"), base, model(t, files(code)))
+		if len(got) != 1 || got[0].Rule != "R4" || !got[0].Gated || !strings.Contains(got[0].Detail, "reachable from gated program Gw") {
+			t.Fatalf("%s: want one gated R4: %#v", name, got)
+		}
+	}
+	head := model(t, map[string]string{
+		"enums.x": "enum Code { OK = 0, BAD = 1 }; enum Unused { A = 0 };",
+		"gw.x":    "program Gw { version Gw1 { Code get(void) = 1; } = 1; } = 0x20000001;",
+	})
+	if got := GatedCheck(mustGate(t, "gate program 0x20000001\n"), base, head); len(got) != 1 || got[0].Gated {
+		t.Fatalf("an unreachable enum stays advisory: %#v", got)
+	}
+}
+
+func TestEnumReachedThroughInlineAggregateIsGated(t *testing.T) {
+	files := func(kind string) map[string]string {
+		return map[string]string{
+			"enums.x":  "enum Kind { " + kind + " };",
+			"shared.x": "struct Wrap { union switch (Kind k) { case A: int a; default: void; } body; struct { Kind inner; } nested; };",
+			"gw.x":     "program Gw { version Gw1 { Wrap get(void) = 1; } = 1; } = 0x20000001;",
+		}
+	}
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), model(t, files("A = 0")), model(t, files("A = 0, B = 1")))
+	if len(got) != 1 || got[0].Rule != "R4" || got[0].Subject != "enum Kind" || !got[0].Gated {
+		t.Fatalf("want one gated R4 for enum Kind: %#v", got)
+	}
+}
+
+func TestBaseRetirementStaysReserved(t *testing.T) {
+	d := gateRepo(t)
+	base := commitFile(t, d, "rpc-gate.txt", "gate gw.x\nretired 0x20000001 1 # dropped in v0.2.0\n")
+	head := commitFile(t, d, "rpc-gate.txt", "gate gw.x\n")
+	g, err := LoadGate(d, base, head)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old := model(t, map[string]string{"gw.x": "program Gw { version Gw2 { int f2(void) = 1; } = 2; } = 0x20000001;"})
+	cur := model(t, map[string]string{"gw.x": "program Gw { version Gw1 { int f1(void) = 1; } = 1; version Gw2 { int f2(void) = 1; } = 2; } = 0x20000001;"})
+	got := GatedCheck(g, old, cur)
+	if len(got) != 2 || got[0].Rule != "R10" || !strings.Contains(got[0].Detail, "`retired` line was removed") || got[1].Rule != "R10" || !strings.Contains(got[1].Detail, "cannot be reused") {
+		t.Fatalf("want R10 for the dropped line and for the reuse: %#v", got)
+	}
+}
+
+func TestRetiringVersionZeroDoesNotExcuseDeletingTheProgram(t *testing.T) {
+	base := model(t, map[string]string{"gw.x": "program Gw { version Gw1 { void ping(void) = 1; } = 1; } = 0x20000001;"})
+	head := model(t, map[string]string{"other.x": "struct Unrelated { int a; };"})
+	got := GatedCheck(mustGate(t, "gate gw.x\nretired 0x20000001 0 # drained\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R7" || got[0].Version != nil || !got[0].Gated {
+		t.Fatalf("want the whole-program R7 to survive: %#v", got)
+	}
+}
+
+func TestRenumberingOntoAGatedNumberIsGated(t *testing.T) {
+	base := model(t, map[string]string{"gw.x": "program Gw { version Gw1 { void ping(void) = 1; } = 1; } = 0x20000001;"})
+	head := model(t, map[string]string{"gw.x": "program Gw { version Gw1 { void ping(void) = 1; } = 1; } = 0x20000009;"})
+	got := GatedCheck(mustGate(t, "gate program 0x20000009\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R8" || !got[0].Gated {
+		t.Fatalf("want one gated R8: %#v", got)
+	}
+}
+
+func TestSwappingTheEnumAtAGatedUseSiteIsGated(t *testing.T) {
+	base := model(t, map[string]string{
+		"enums.x": "enum Outcome { OK = 0, BAD = 1 };",
+		"gw.x":    "program Gw { version Gw1 { Outcome get(void) = 1; } = 1; } = 0x20000001;",
+	})
+	head := model(t, map[string]string{
+		"enums.x": "enum Outcome { OK = 0, BAD = 1 }; enum OutcomeV2 { OK2 = 0, BAD2 = 1, WORSE2 = 2 };",
+		"gw.x":    "program Gw { version Gw1 { OutcomeV2 get(void) = 1; } = 1; } = 0x20000001;",
+	})
+	got := GatedCheck(mustGate(t, "gate program 0x20000001\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R4" || !got[0].Gated || !strings.Contains(got[0].Detail, "was: {0,1}") || !strings.Contains(got[0].Detail, "now: {0,1,2}") {
+		t.Fatalf("want one gated R4 for the use site: %#v", got)
+	}
+	if got := GatedCheck(mustGate(t, ""), base, head); len(got) != 0 {
+		t.Fatalf("an ungated program may swap enums: %#v", got)
+	}
+}
+
+func TestMovingAProgramOutOfAGatedFileKeepsItsVersionCap(t *testing.T) {
+	versions := "version Gw1 { void a(void) = 1; } = 1; version Gw2 { void a(void) = 1; } = 2;"
+	base := model(t, map[string]string{"gw.x": "program Gw { " + versions + " } = 0x20000001;"})
+	head := model(t, map[string]string{"moved.x": "program Gw { " + versions + " version Gw3 { void a(void) = 1; } = 3; } = 0x20000001;"})
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), base, head)
+	if !slices.ContainsFunc(got, func(f Finding) bool { return f.Rule == "R9" && f.Gated }) {
+		t.Fatalf("want a gated R9: %#v", got)
+	}
+}
+
+func TestLiveVersionsOfAGatedProgramAreAdjacent(t *testing.T) {
+	base := model(t, map[string]string{"gw.x": "program Gw { version Gw1 { void a(void) = 1; } = 1; } = 0x20000001;"})
+	head := model(t, map[string]string{"gw.x": "program Gw { version Gw1 { void a(void) = 1; } = 1; version Gw3 { void a(void) = 1; } = 3; } = 0x20000001;"})
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R9" || !got[0].Gated || !strings.Contains(got[0].Detail, "not adjacent") {
+		t.Fatalf("want one gated R9 for the gap: %#v", got)
+	}
+}
+
+func TestInlineLabelsAndBoundsAreNotTypeReferences(t *testing.T) {
+	files := func(limit string) map[string]string {
+		return map[string]string{
+			"other.x":  "namespace Other { enum LIMIT { " + limit + " }; }",
+			"shared.x": "const LIMIT = 4; enum Kind { A = 0 }; struct Wrap { struct { int xs[LIMIT]; } nested; union switch (Kind k) { case A: int a; } body; };",
+			"gw.x":     "program Gw { version Gw1 { Wrap get(void) = 1; } = 1; } = 0x20000001;",
+		}
+	}
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), model(t, files("X = 0")), model(t, files("X = 0, Y = 1")))
+	if len(got) != 0 {
+		t.Fatalf("an enum that only shares a name with a bound stays open: %#v", got)
 	}
 }
