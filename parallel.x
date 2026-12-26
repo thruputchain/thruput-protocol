@@ -17,6 +17,10 @@ namespace hogd {
 /// The hash that commits to a batch is
 /// `sha256(cxs(DomainSeparator("ParallelBatch")) || cxs(BatchCommit))`, of the
 /// [`BatchCommit`] made from the batch.
+//
+// A batch can hold a whole block's transactions, so Rust shares one, or a type
+// that holds one, rather than clone it.
+// #[rust(no_clone)]
 struct ParallelBatch {
   /// The number of items in each segment.
   unsigned int segment_tokens<>;
@@ -59,8 +63,8 @@ struct BatchCommit {
   SHA256Hash segment_hashes<>;
 };
 
-typedef ParallelBatch ParallelSignedTransactionBatch;  // #[rust(newtype)]
-typedef ParallelBatch ParallelSignedTransactionHashBatch;  // #[rust(newtype)]
-typedef ParallelBatch ParallelNondeterministicProposalDataBatch;  // #[rust(newtype)]
+typedef ParallelBatch ParallelSignedTransactionBatch;  // #[rust(newtype)] #[rust(no_clone)]
+typedef ParallelBatch ParallelSignedTransactionHashBatch;  // #[rust(newtype)] #[rust(no_clone)]
+typedef ParallelBatch ParallelNondeterministicProposalDataBatch;  // #[rust(newtype)] #[rust(no_clone)]
 
 } // namespace hogd

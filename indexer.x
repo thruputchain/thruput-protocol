@@ -71,6 +71,9 @@ typedef TxInfo TxInfoBatch<>;
 const kMaxContractAddressesPerEventFilter = 5;
 /// Max filters per query, chosen like `kMaxContractAddressesPerEventFilter`.
 const kMaxEventFiltersPerQuery = 5;
+/// Max topics one position of an `EventTopicFilter` lists, chosen like
+/// `kMaxContractAddressesPerEventFilter`.
+const kMaxTopicsPerPosition = 5;
 
 typedef ContractAddress ContractAddressList<kMaxContractAddressesPerEventFilter>;
 
@@ -78,16 +81,16 @@ typedef ContractAddress ContractAddressList<kMaxContractAddressesPerEventFilter>
 ///   - An empty list means "match anything at this position."
 ///   - A non-empty list means "match if the event's topic at this
 ///     position is in this list."  OR within a position, AND across
-///     positions.
+///     positions.  A list's order is deliberately unspecified.
 ///
 /// Partial match: a filter that specifies only topic0 matches events
 /// with more topics.  Extra topics on the event past the filter's
 /// specified positions are ignored.  (This is the ethereum getLogs /
 /// stellar-rpc post-#358 semantics.)
 struct EventTopicFilter {
-  Topic topic0<>;
-  Topic topic1<>;
-  Topic topic2<>;
+  Topic topic0<kMaxTopicsPerPosition>;
+  Topic topic1<kMaxTopicsPerPosition>;
+  Topic topic2<kMaxTopicsPerPosition>;
 };
 
 /// A single event-filter predicate: events must be emitted by one of

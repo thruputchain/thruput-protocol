@@ -22,12 +22,14 @@ enum SchedulerProposalOutcome {
   SchedulerProposalError = 1
 };
 
+// #[rust(no_clone)]
 struct SchedulerProposedBlock {
   BlockID block_id;
   ParallelSignedTransactionBatch txs;
   Proposal proposal;
 };
 
+// #[rust(no_clone)]
 union SchedulerProposalResult switch (SchedulerProposalOutcome outcome)
 {
 case SchedulerProposalOK:
@@ -54,6 +56,7 @@ enum SchedulerValidationOutcome {
 // against the parent's network and successor height. At height one both
 // batches have one segment if nonempty, and each transaction has an empty
 // NondeterministicProposalData record.
+// #[rust(no_clone)]
 struct SchedulerValidationInput {
   NetworkHash network_hash;
   BlockHeight block_height;
@@ -61,6 +64,7 @@ struct SchedulerValidationInput {
   ProposalTxs transactions;
 };
 
+// #[rust(no_clone)]
 struct SchedulerValidationBlock {
   // The scheduler computes the roots and fills in the checked context.
   // The coordinator compares the complete header before accepting a peer's
@@ -70,6 +74,7 @@ struct SchedulerValidationBlock {
   ParallelSignedTransactionBatch signed_transactions;
 };
 
+// #[rust(no_clone)]
 union SchedulerValidationResult switch (SchedulerValidationOutcome outcome)
 {
 case SchedulerValidationOK:
