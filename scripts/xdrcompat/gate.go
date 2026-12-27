@@ -90,14 +90,7 @@ func MissingGatedFiles(repo string, g *Gate, base, head string) ([]string, error
 // loadGateAt reads rpc-gate.txt from ref with git. The working directory is
 // never read. A missing file is an empty gate; any git failure is an error.
 func loadGateAt(repo, ref string) (*Gate, error) {
-	listing, err := gitOutput(repo, "ls-tree", "--name-only", ref, "--", gateFile)
-	if err != nil {
-		return nil, err
-	}
-	if strings.TrimSpace(listing) == "" {
-		return ParseGate("")
-	}
-	text, err := gitOutput(repo, "show", ref+":"+gateFile)
+	text, _, err := readFileAt(repo, ref, gateFile)
 	if err != nil {
 		return nil, err
 	}

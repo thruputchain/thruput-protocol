@@ -101,6 +101,17 @@ func readBlobs(repo string, specs []string) ([]string, error) {
 	return contents, nil
 }
 
+// readFileAt returns the text of path at ref, and whether it exists there. A
+// missing file reads as empty; any git failure is an error.
+func readFileAt(repo, ref, path string) (text string, found bool, err error) {
+	listing, err := gitOutput(repo, "ls-tree", "--name-only", ref, "--", path)
+	if err != nil || strings.TrimSpace(listing) == "" {
+		return "", false, err
+	}
+	text, err = gitOutput(repo, "show", ref+":"+path)
+	return text, err == nil, err
+}
+
 // excludedFiles are deprecated variants whose names the current file
 // redeclares: discovery.x declares program Discovery under a second number
 // to discovery_deprecated.x, and multiplex.x redeclares
