@@ -3,7 +3,7 @@
 //
 // XDR is non-self-describing: there are no field tags and no lengths on
 // scalars, so a decoder must know the exact layout in advance. That makes an
-// in-place change to a live declaration a *silent* break — the peer does not
+// in-place change to a live declaration a *silent* break: the peer does not
 // fail to parse, it reads the wrong bytes. These rules follow from that:
 //
 //	R1  procedure signatures are immutable
@@ -59,7 +59,7 @@ func gitOutput(repo string, args ...string) (string, error) {
 }
 
 // readBlobs fetches every requested object in a single `git cat-file --batch`
-// pass. Spawning one `git show` per file dominates runtime otherwise — 80 .x
+// pass. Spawning one `git show` per file dominates runtime otherwise: 80 .x
 // files means 80 process spawns per revision.
 func readBlobs(repo string, specs []string) ([]string, error) {
 	cmd := exec.Command("git", "-C", repo, "cat-file", "--batch")
