@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -265,7 +266,7 @@ func fieldStrings(fs []Field) []string {
 	return o
 }
 func fieldDelta(old, new []string) string {
-	if equalStrings(old, new) {
+	if slices.Equal(old, new) {
 		return "resolved field layout changed through a referenced typedef or constant"
 	}
 	inN := map[string]bool{}
@@ -298,17 +299,6 @@ func fieldDelta(old, new []string) string {
 		p = append(p, "added "+quoteAll(add))
 	}
 	return strings.Join(p, "; ")
-}
-func equalStrings(a, b []string) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }
 func quoteAll(x []string) string {
 	o := make([]string, len(x))
