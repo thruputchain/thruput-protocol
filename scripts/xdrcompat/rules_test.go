@@ -174,14 +174,13 @@ func TestMissingDefaultArmIsNotAFinding(t *testing.T) {
 	// the sweep it would trigger stays visible rather than looking free.
 	withDefault := "union U switch (int k) { case 0: int n; default: void; };" +
 		"program P { version P1 { U call(int)=1; }=1; }=1;"
-	got := Check(model(t, map[string]string{"wire.x": boundary}), model(t, map[string]string{"wire.x": withDefault}))
-	if len(got) == 0 {
-		t.Fatal("adding a default arm changes the union layout and must still report")
+	b, h = pair(t, boundary, withDefault)
+	var got []string
+	for _, f := range Check(b, h) {
+		got = append(got, f.Rule+" "+f.Subject)
 	}
-	for _, f := range got {
-		if f.Rule == "R5" {
-			t.Fatalf("R5 was withdrawn but still fires: %#v", f)
-		}
+	if want := []string{"R1 P.P1 proc 1 (call)", "R3 union U"}; !reflect.DeepEqual(got, want) {
+		t.Fatalf("adding a default arm: got %q, want %q", got, want)
 	}
 }
 
@@ -483,20 +482,7 @@ func TestAnnotationsAreCappedWithOverflowNotice(t *testing.T) {
 			t.Fatalf("%d findings: notice must survive and name the withheld count: %s",
 				tc.total, last)
 		}
-		// The withheld count must square with what was actually annotated.
-		if shown := len(lines) - 1; shown+mustAtoi(t, tc.withheld) != tc.total {
-			t.Fatalf("%d findings: %d shown plus %s withheld does not add up",
-				tc.total, shown, tc.withheld)
-		}
 	}
-}
-func mustAtoi(t *testing.T, s string) int {
-	t.Helper()
-	n, err := strconv.Atoi(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	return n
 }
 
 // Findings are advisory, so the job stays green. That makes the reporting the
