@@ -561,30 +561,22 @@ func TestCIWrapperReportsFindingsWhereAReviewerLooks(t *testing.T) {
 // report, and the annotation overflow notice sends readers there for the
 // findings it could not annotate. Truncating both leaves nowhere to read them.
 func TestJobSummaryIsNotTruncatedWithTheComment(t *testing.T) {
-	d := t.TempDir()
-	git(t, d, "init")
-	git(t, d, "config", "user.email", "test@example.com")
-	git(t, d, "config", "user.name", "Test")
-	write := func(src string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(d, "wire.x"), []byte(src), 0600); err != nil {
-			t.Fatal(err)
+	d := gateRepo(t)
+	// Enough findings that the report is over GitHub's 65536-byte limit.
+	const procs = 250
+	program := func(ret string) string {
+		var b strings.Builder
+		for i := 1; i <= procs; i++ {
+			fmt.Fprintf(&b, "%s call%d(int)=%d; ", ret, i, i)
 		}
-		git(t, d, "add", ".")
-		git(t, d, "commit", "-m", "revision")
+		return "program P { version P1 { " + b.String() + "}=1; }=1;"
 	}
-	// Two findings in different programs, so the second is far enough into the
-	// report to fall past a small cap.
-	write("program A { version A1 { int call(int)=1; }=1; }=1;" +
-		"program B { version B1 { int call(int)=1; }=1; }=2;")
-	base := git(t, d, "rev-parse", "HEAD")
-	write("program A { version A1 { hyper call(int)=1; }=1; }=1;" +
-		"program B { version B1 { hyper call(int)=1; }=1; }=2;")
+	base := commitFile(t, d, "wire.x", program("int"))
+	commitFile(t, d, "wire.x", program("hyper"))
 
 	summary := filepath.Join(t.TempDir(), "summary.md")
 	cmd := exec.Command("bash", "ci-wrapper.sh", d, base, "HEAD")
-	cmd.Env = append(noPullRequestEnv(),
-		"GITHUB_STEP_SUMMARY="+summary, "XDRCOMPAT_MAX_COMMENT_BYTES=200")
+	cmd.Env = append(noPullRequestEnv(), "GITHUB_STEP_SUMMARY="+summary)
 	if output, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("findings stay advisory: err=%v output=%s", err, output)
 	}
@@ -596,10 +588,10 @@ func TestJobSummaryIsNotTruncatedWithTheComment(t *testing.T) {
 	if strings.Contains(string(rendered), "truncated at") {
 		t.Fatalf("the summary must never be truncated:\n%s", rendered)
 	}
-	// Both findings have to survive, not just the one that fits the comment.
-	for _, want := range []string{"A.A1 proc 1 (call)", "B.B1 proc 1 (call)"} {
-		if !strings.Contains(string(rendered), want) {
-			t.Fatalf("summary lost %q to the comment's cap:\n%s", want, rendered)
+	// Every finding has to survive, not just the ones that fit the comment.
+	for i := 1; i <= procs; i++ {
+		if want := fmt.Sprintf("P.P1 proc %d (call%d)", i, i); !strings.Contains(string(rendered), want) {
+			t.Fatalf("summary lost %q to the comment's cap", want)
 		}
 	}
 }

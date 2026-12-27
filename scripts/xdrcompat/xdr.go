@@ -12,8 +12,6 @@ type Origin struct {
 	Path string `json:"path"`
 }
 
-func (o Origin) String() string { return o.Path }
-
 type TypeSpec struct {
 	Base    string
 	Pointer bool
@@ -51,10 +49,9 @@ func (p Proc) Signature() string {
 }
 
 type Version struct {
-	Name, Namespace string
-	Number          int
-	Procs           map[int]Proc
-	Origin          Origin
+	Name   string
+	Procs  map[int]Proc
+	Origin Origin
 }
 type Program struct {
 	Name, Namespace string
@@ -91,17 +88,13 @@ type Typedef struct {
 	Type            TypeSpec
 	Origin          Origin
 }
-type Constant struct {
-	Name, Namespace, Value string
-	Origin                 Origin
-}
 
 type Model struct {
 	Structs   map[string]*Struct
 	Enums     map[string]*Enum
 	Unions    map[string]*Union
 	Typedefs  map[string]*Typedef
-	Constants map[string]*Constant
+	Constants map[string]string // qualified name -> value as declared
 	Programs  map[string]*Program
 	// Untrusted holds the structs, unions and typedefs that carry a
 	// `#[rust(untrusted)]` marker, on themselves or on a field or arm
@@ -110,7 +103,7 @@ type Model struct {
 }
 
 func newModel() *Model {
-	return &Model{Structs: map[string]*Struct{}, Enums: map[string]*Enum{}, Unions: map[string]*Union{}, Typedefs: map[string]*Typedef{}, Constants: map[string]*Constant{}, Programs: map[string]*Program{}, Untrusted: map[string]bool{}}
+	return &Model{Structs: map[string]*Struct{}, Enums: map[string]*Enum{}, Unions: map[string]*Union{}, Typedefs: map[string]*Typedef{}, Constants: map[string]string{}, Programs: map[string]*Program{}, Untrusted: map[string]bool{}}
 }
 func qualify(ns, name string) string {
 	if ns == "" {
@@ -515,7 +508,7 @@ func (p *parser) parseConst(ns string) {
 	v := parseValue(p.c, ";")
 	p.c.expect(";")
 	k := qualify(ns, n)
-	putUnique(p.m.Constants, k, "constant", &Constant{n, ns, v, p.origin})
+	putUnique(p.m.Constants, k, "constant", v)
 }
 func (p *parser) parseProgram(ns string) {
 	p.c.expect("program")
@@ -559,7 +552,7 @@ func (p *parser) parseProgram(ns string) {
 		if _, ok := vs[vnum]; ok {
 			failf("duplicate version number %d in program %s", vnum, n)
 		}
-		vs[vnum] = &Version{vn, ns, vnum, ps, p.origin}
+		vs[vnum] = &Version{vn, ps, p.origin}
 	}
 	p.c.expect("}")
 	p.c.expect("=")
@@ -637,14 +630,14 @@ func (m *Model) lookup(ns, n string) (string, bool) {
 // constLookup resolves v by one level, returning the value as declared and
 // whether v named a constant at all. An unresolvable name returns itself.
 func (m *Model) constLookup(ns, v string) (string, bool) {
-	if c := m.Constants[qualify(ns, v)]; c != nil {
-		return c.Value, true
+	if c, ok := m.Constants[qualify(ns, v)]; ok {
+		return c, true
 	}
 	got := ""
 	count := 0
 	for k, c := range m.Constants {
 		if k == v || strings.HasSuffix(k, "."+v) {
-			got = c.Value
+			got = c
 			count++
 		}
 	}

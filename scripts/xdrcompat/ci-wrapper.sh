@@ -16,9 +16,7 @@ trap 'rm -f "$report" "$diag" "$body" "$binary"' EXIT
 marker='<!-- xdrcompat-report -->'
 
 # GitHub rejects a comment body over 65536 bytes. Leave room for the framing.
-# Overridable so a test can drive the truncation branch without synthesising a
-# 45 KB report, and so the limit can be retuned without touching the logic.
-max_body=${XDRCOMPAT_MAX_COMMENT_BYTES:-45000}
+max_body=45000
 
 status=0
 if ! (cd "$script_dir" && go build -o "$binary" .) >"$report" 2>&1; then
