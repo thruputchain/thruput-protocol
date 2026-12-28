@@ -338,9 +338,9 @@ struct IndexerOutboxOrigin {
   ConsensusValueHash first_prev_hash;
 };
 
-/// Canonical committed-block payload returned to the indexer. The durable
-/// outbox record stores only `format_version` and `consensus_value`. The
-/// batches are reassembled on load from two content-addressed files:
+/// Canonical committed-block payload. The durable outbox record stores only
+/// `format_version` and `consensus_value`. The batches are reassembled on load
+/// from two content-addressed files:
 ///
 /// - `event_logs` and `tx_bodies` from the block's events file, named by
 ///   `consensus_value.proposal_header.events_hash`;
@@ -457,9 +457,18 @@ struct EventIndexerPullRequest {
   IndexerProgress progress;
 };
 
+/// An [`IndexerCommittedBlock`] and its origin, with the event logs and
+/// transaction bodies as the event server stores them.
 struct EventIndexerPulledBlock {
   IndexerOutboxOrigin origin;
-  IndexerCommittedBlock block;
+  unsigned int format_version;
+  ConsensusValue consensus_value;
+  /// The block's events file: for each transaction, XDR(TxEventLog) followed by
+  /// XDR(ProposedTransaction), with no count. The order is not significant.
+  opaque events_file<kMaxEventsFileBytes>;
+  OutboundMessageBatch outbound_messages;
+  /// SHA-256 of XDR(consensus_value), which the indexer recomputes and compares.
+  IndexerCommittedBlockIdentity identity;
 };
 
 enum EventIndexerPullOutcome {

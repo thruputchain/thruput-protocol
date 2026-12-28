@@ -63,7 +63,6 @@ unbounded hogd.StorageDeltaBatch # predates the U rules
 # indexer.x
 unbounded hogd.IdentifiedEventBatch # predates the U rules
 unbounded hogd.TransactionRefBatch # predates the U rules
-unbounded hogd.TxEventLogBatch # predates the U rules
 unbounded hogd.TxInfoBatch # predates the U rules
 
 # loadgen.x
