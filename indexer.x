@@ -44,7 +44,11 @@ default:
 
 enum BlockLookupOutcome {
   BlockFound = 0,
-  BlockNotFound = 1
+  BlockNotFound = 1,
+  /// Block query history is not ready yet.
+  BlockNotReady = 2,
+  /// The indexer could not read or verify its stored block metadata.
+  BlockInternalFailure = 3
 };
 
 struct IndexedBlock {
@@ -302,8 +306,8 @@ program IndexerBlockExplorer
 
     // The canonical consensus value and transaction count for a retained,
     // indexed height. Heights outside ready indexed coverage return
-    // BlockNotFound. An index that is not ready or has an internal failure
-    // returns an x23 SYSTEM_ERR, not a miss.
+    // BlockNotFound. Incomplete query history returns BlockNotReady;
+    // unreadable or corrupt metadata returns BlockInternalFailure.
     BlockLookupResult get_block_by_height(BlockHeight) = 2;
 
     // Paginated, filtered events query.  A candidate event matches
