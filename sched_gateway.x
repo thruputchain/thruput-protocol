@@ -20,9 +20,9 @@ enum SchedGatewayIntroOutcome {
 // gateway submission request. A rejection must not be cached or reused by
 // TransactionHash: signatures are not part of that hash.
 //
-// A successful RPC returns exactly one outcome per decoded transaction, in
-// submission order. A malformed request or cardinality mismatch is an RPC or
-// protocol error; consumers must not infer partial acceptance from it.
+// A decoded batch returns exactly one outcome per transaction, in submission
+// order. A cardinality mismatch is a protocol error; consumers must not infer
+// partial acceptance from it.
 enum SchedGatewaySubmitOutcome {
   // The transaction was admitted to the mempool, or the same transaction body
   // was already pending. This does not mean it was nominated or committed.
@@ -43,6 +43,20 @@ enum SchedGatewaySubmitOutcome {
 
 typedef SchedGatewaySubmitOutcome SchedGatewaySubmitOutcomeBatch<>;
 
+enum SchedGatewaySubmitBatchOutcome {
+  SchedGatewaySubmitBatchOK = 0,
+  // The batch did not decode, so none of its transactions were admitted.
+  SchedGatewaySubmitBatchMalformed = 1
+};
+
+union SchedGatewaySubmitBatchResult switch (SchedGatewaySubmitBatchOutcome outcome)
+{
+case SchedGatewaySubmitBatchOK:
+  SchedGatewaySubmitOutcomeBatch outcomes;
+case SchedGatewaySubmitBatchMalformed:
+  void;
+};
+
 // Number of transactions currently pending in the mempool.
 typedef hyper PendingTxCount;
 
@@ -55,10 +69,10 @@ program SchedGateway
 
     // Submit wallet-originated transactions and return the request-scoped,
     // exact-cardinality admission outcomes described above. A malformed batch
-    // fails at the RPC level because its transactions cannot be identified
-    // reliably. Admission does not imply commitment; clients learn about commit
-    // via getTransactionStatus / getTransactionReceipt polling.
-    SchedGatewaySubmitOutcomeBatch schedgateway_submit_tx_batch(
+    // has no per-transaction outcomes because its transactions cannot be
+    // identified reliably. Admission does not imply commitment; clients learn
+    // about commit via getTransactionStatus / getTransactionReceipt polling.
+    SchedGatewaySubmitBatchResult schedgateway_submit_tx_batch(
       ParallelSignedTransactionBatch) = 1;
 
     // Current committed tip.  Returns kRPCNotFound when the node
