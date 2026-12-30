@@ -1,20 +1,22 @@
 %#include "consensus.hh"
 %#include "db_conflict.hh"
 %#include "event.hh"
+%#include "integration.hh"
 %#include "outbound_queue.hh"
 %#include "rpc_types.hh"
 %#include "transaction.hh"
 
 namespace hogd {
 
-/// A transaction's TxEventLog and ProposedTransaction, already encoded, so the
-/// event server stores and hashes them without decoding them.
+/// A transaction's event log and body, already encoded, so the event server
+/// stores and hashes them without decoding them.
 struct EncodedTxEvent {
-  opaque event_log<kMaxEventsFileBytes>;
-  /// The two fields of the ProposedTransaction. The events hash leaves out the
-  /// first.
-  opaque signed_tx<kMaxEventsFileBytes>;
-  opaque nondeterministic_data<kMaxEventsFileBytes>;
+  /// XDR(TxEventLog) || XDR(ProposedTransaction).
+  opaque pair<kRPCRecordMaxBytes>;
+  /// The lengths of the two ends of `pair`, which are what the events hash
+  /// covers: the TxEventLog and the NondeterministicProposalData.
+  unsigned int event_log_length;
+  unsigned int nondeterministic_data_length;
 };
 
 program EventExecutor

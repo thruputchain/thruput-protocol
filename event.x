@@ -23,9 +23,6 @@ const kMaxEventsPerTransaction = 1000; // #[rust(const=u32)]
 /// Topics enable efficient indexing and filtering of events.
 const kMaxTopics = 3;
 
-/// The most bytes a block's events file holds: an RPC record's limit.
-const kMaxEventsFileBytes = 2147483647; // #[rust(const=u32)]
-
 /// A 32-byte topic used for event indexing.
 /// Topics are prepended to the serialized event data. The num_topics field
 /// indicates how many of the leading 32-byte chunks are topics (up to kMaxTopics).
