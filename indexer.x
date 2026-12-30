@@ -358,7 +358,7 @@ struct IndexerCommittedBlockPayload {
   // Both batches are positionally paired; their order is not significant.
   // Each inner Transaction is bound by consensus_value.proposal_header.txs_hash,
   // while the corresponding event log and nondeterministic proposal data are
-  // bound together by consensus_value.proposal_header.events_hash. Both roots
+  // bound together by consensus_value.proposal_header.events_hash. Both hashes
   // are recomputed whenever the payload is loaded from disk. Signature
   // wrappers are intentionally outside both consensus commitments and remain
   // trusted internal payload: any wrapper satisfying the transaction's auth

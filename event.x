@@ -45,20 +45,16 @@ struct TxEmittedEvent {
   opaque serialized_event<kMaxEventLength>;
 };
 
-/// Event log for a single transaction, stored in the merkle-patricia trie.
-/// The trie leaf is encoded canonically as follows:
+/// Event log for a single transaction. With the transaction's
+/// NondeterministicProposalData, it is one element of [`EventsHash`].
 ///
-/// - key: the leading TransactionHash from XDR(TxEventLog);
-/// - value: the remainder of XDR(TxEventLog), followed by
-///   XDR(NondeterministicProposalData).
+/// The proposal data binds the nondeterministic inputs used during execution
+/// to the events hash. Signature-wrapper bytes are deliberately not included:
+/// TransactionHash identifies the inner Transaction independently of its
+/// signatures, so validators with different valid wrappers compute the same
+/// hash.
 ///
-/// The appended proposal data binds the nondeterministic inputs used during
-/// execution to the events root. Signature-wrapper bytes are deliberately not
-/// included: TransactionHash identifies the inner Transaction independently
-/// of its signatures, so validators with different valid wrappers compute the
-/// same root.
-///
-/// That key is the identity of the transaction the submitter signed, not of
+/// `tx_hash` is the identity of the transaction the submitter signed, not of
 /// the [`ProposedTransaction`] the proposer assembled from it, so a
 /// submitter can compute it before submission and use it to find its own
 /// events. See [`TransactionHash`].
@@ -71,9 +67,8 @@ struct TxEmittedEvent {
 ///
 /// `gas_consumed` is the gas the whole transaction consumed: the root frame,
 /// every frame it invoked, and the pre-execution validation of attached
-/// contracts. On an out-of-gas fault it is the transaction's gas limit. It
-/// is part of the leaf, so the events root commits to it and every
-/// validator's re-execution must reproduce it.
+/// contracts. On an out-of-gas fault it is the transaction's gas limit. The
+/// events hash commits to it, so every validator's re-execution must reproduce it.
 struct TxEventLog {
   TransactionHash tx_hash; // sha256(Transaction)
   ExecResult exec_result;

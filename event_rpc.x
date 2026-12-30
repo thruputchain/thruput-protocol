@@ -8,15 +8,15 @@
 namespace hogd {
 
 /// One transaction's entry in its block's events file, already encoded, so the
-/// event server stores and commits to it without decoding it.
+/// event server stores and hashes it without decoding it. The file holds the
+/// fields back to back, and the last two together are XDR(ProposedTransaction).
 struct EncodedTxEvent {
-  /// XDR(TxEventLog) followed by XDR(ProposedTransaction).
-  opaque bytes<kMaxEventsFileBytes>;
-  /// The length of XDR(TxEventLog), whose first 32 bytes are the tx_hash.
-  unsigned int event_log_length;
-  /// The length of XDR(SignedTransaction), which comes next. The rest of
-  /// `bytes` is XDR(NondeterministicProposalData).
-  unsigned int signed_tx_length;
+  /// XDR(TxEventLog).
+  opaque event_log<kMaxEventsFileBytes>;
+  /// XDR(SignedTransaction), which [`EventsHash`] leaves out.
+  opaque signed_tx<kMaxEventsFileBytes>;
+  /// XDR(NondeterministicProposalData).
+  opaque nondeterministic_data<kMaxEventsFileBytes>;
 };
 
 program EventExecutor
@@ -57,16 +57,15 @@ program EventExecutor
     // server collects them for the block's outbound tree, which holds each
     // message once (see OutboundHash), so the batch may repeat one.
     //
-    // Fails with kRPCUnrecoverable if the lengths in the EncodedTxEvent do not
-    // fit its bytes. The event server does not check the encoding itself.
+    // The event server does not check the encoding of the EncodedTxEvent.
     RPCError eventexecutor_emit_event(BlockID, TransactionID, EncodedTxEvent,
                                       OutboundMessageBatch) = 30;
   } = 1;
 } = 0x8aa81224;
 
-/// The roots the event server computes when a block closes.
+/// The hashes the event server computes when a block closes.
 struct EventBlockRoots {
-  /// Root of the block's events trie: `ProposalHeader::events_hash`.
+  /// Hash of the block's events: `ProposalHeader::events_hash`.
   EventsHash events_hash;
   /// Root of the block's outbound tree: `ProposalHeader::outbound_hash`.
   OutboundHash outbound_hash;
