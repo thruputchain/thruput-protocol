@@ -61,7 +61,7 @@ struct ProposalHeader {
   /// The hash of the storage contents after this block is applied.
   StorageShortHash storage_hash;
 
-  /// The hash of the events and nondeterministic data of the transactions.
+  /// The Merkle root hash of the events.
   EventsHash events_hash;
 
   /// The Merkle root hash of the block's outbound messages.

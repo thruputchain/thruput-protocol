@@ -140,18 +140,6 @@ typedef SHA256Hash StorageShortHash; // #[rust(newtype)]
 
 typedef SHA256Hash TxsHash; // #[rust(newtype)]
 
-/// Commits to the set of a block's executed transactions, with their events.
-///
-/// It is the SHA-256 of a 2048-byte LtHash16 state: 1024 little-endian 16-bit
-/// integers, which start at zero. Each transaction adds, to each integer modulo
-/// 2^16, its counterpart in the first 2048 bytes of the BLAKE3 output for
-///
-/// ```text
-/// XDR(TxEventLog) || XDR(NondeterministicProposalData)
-/// ```
-///
-/// The hash does not depend on the order of the transactions, and has no proof
-/// that one transaction is among them.
 typedef SHA256Hash EventsHash; // #[rust(newtype)]
 
 /// Hash of proposal header

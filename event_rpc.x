@@ -7,15 +7,13 @@
 
 namespace hogd {
 
-/// One transaction's entry in its block's events file, already encoded, so the
-/// event server stores and hashes it without decoding it. The file holds the
-/// fields back to back, and the last two together are XDR(ProposedTransaction).
+/// A transaction's TxEventLog and ProposedTransaction, already encoded, so the
+/// event server stores and hashes them without decoding them.
 struct EncodedTxEvent {
-  /// XDR(TxEventLog).
   opaque event_log<kMaxEventsFileBytes>;
-  /// XDR(SignedTransaction), which [`EventsHash`] leaves out.
+  /// The two fields of the ProposedTransaction. The events hash leaves out the
+  /// first.
   opaque signed_tx<kMaxEventsFileBytes>;
-  /// XDR(NondeterministicProposalData).
   opaque nondeterministic_data<kMaxEventsFileBytes>;
 };
 
@@ -46,26 +44,24 @@ program EventExecutor
     // however, this will help later with tracing RPC calls through the system,
     // and helps in testing.
     //
-    // The EncodedTxEvent carries the full transaction body (signed_tx +
+    // The ProposedTransaction carries the full transaction body (signed_tx +
     // nondeterministic data) so the event server can forward bodies to the
     // indexer alongside the event log.  In proposal mode the executor assembles
-    // the ProposedTransaction from the transaction it executed and the data it
-    // produced; in validation mode it is the ProposedTransaction it was given.
+    // it from the SignedTransaction it executed plus the nondeterministic data
+    // it produced; in validation mode it is the ProposedTransaction it was given.
     //
     // The OutboundMessageBatch is the transaction's outbound messages: one
     // entry for each OutboundQueueInsert that was not discarded. The event
     // server collects them for the block's outbound tree, which holds each
     // message once (see OutboundHash), so the batch may repeat one.
-    //
-    // The event server does not check the encoding of the EncodedTxEvent.
     RPCError eventexecutor_emit_event(BlockID, TransactionID, EncodedTxEvent,
                                       OutboundMessageBatch) = 30;
   } = 1;
 } = 0x8aa81224;
 
-/// The hashes the event server computes when a block closes.
+/// The roots the event server computes when a block closes.
 struct EventBlockRoots {
-  /// Hash of the block's events: `ProposalHeader::events_hash`.
+  /// Root of the block's events trie: `ProposalHeader::events_hash`.
   EventsHash events_hash;
   /// Root of the block's outbound tree: `ProposalHeader::outbound_hash`.
   OutboundHash outbound_hash;

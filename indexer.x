@@ -344,9 +344,9 @@ struct IndexerOutboxOrigin {
   ConsensusValueHash first_prev_hash;
 };
 
-/// Canonical committed-block payload. The durable outbox record stores only
-/// `format_version` and `consensus_value`. The batches are reassembled on load
-/// from two content-addressed files:
+/// Canonical committed-block payload returned to the indexer. The durable
+/// outbox record stores only `format_version` and `consensus_value`. The
+/// batches are reassembled on load from two content-addressed files:
 ///
 /// - `event_logs` and `tx_bodies` from the block's events file, named by
 ///   `consensus_value.proposal_header.events_hash`;
@@ -358,7 +358,7 @@ struct IndexerCommittedBlockPayload {
   // Both batches are positionally paired; their order is not significant.
   // Each inner Transaction is bound by consensus_value.proposal_header.txs_hash,
   // while the corresponding event log and nondeterministic proposal data are
-  // bound together by consensus_value.proposal_header.events_hash. Both hashes
+  // bound together by consensus_value.proposal_header.events_hash. Both roots
   // are recomputed whenever the payload is loaded from disk. Signature
   // wrappers are intentionally outside both consensus commitments and remain
   // trusted internal payload: any wrapper satisfying the transaction's auth
@@ -463,17 +463,15 @@ struct EventIndexerPullRequest {
   IndexerProgress progress;
 };
 
-/// An [`IndexerCommittedBlock`] and its origin, with the event logs and
-/// transaction bodies as the event server stores them.
 struct EventIndexerPulledBlock {
   IndexerOutboxOrigin origin;
   unsigned int format_version;
   ConsensusValue consensus_value;
-  /// The block's events file: for each transaction, XDR(TxEventLog) followed by
-  /// XDR(ProposedTransaction), with no count. The order is not significant.
+  /// The block's events file: XDR(TxEventLog) then XDR(ProposedTransaction) for
+  /// each transaction, in no particular order.
   opaque events_file<kMaxEventsFileBytes>;
   OutboundMessageBatch outbound_messages;
-  /// SHA-256 of XDR(consensus_value), which the indexer recomputes and compares.
+  /// Of consensus_value. The indexer recomputes and compares it.
   IndexerCommittedBlockIdentity identity;
 };
 
