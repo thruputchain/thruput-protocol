@@ -2,7 +2,6 @@
 %#include "consensus.hh"
 %#include "db_conflict.hh"
 %#include "event.hh"
-%#include "integration.hh"
 %#include "network.hh"
 %#include "outbound_queue.hh"
 %#include "pagination.hh"
@@ -470,7 +469,7 @@ struct EventIndexerPulledBlock {
   ConsensusValue consensus_value;
   /// The block's events file: XDR(TxEventLog) then XDR(ProposedTransaction) for
   /// each transaction, in no particular order.
-  opaque events_file<kRPCRecordMaxBytes>;
+  opaque events_file<>;
   OutboundMessageBatch outbound_messages;
   /// Of consensus_value. The indexer recomputes and compares it.
   IndexerCommittedBlockIdentity identity;

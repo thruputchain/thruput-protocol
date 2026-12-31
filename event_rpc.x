@@ -1,7 +1,6 @@
 %#include "consensus.hh"
 %#include "db_conflict.hh"
 %#include "event.hh"
-%#include "integration.hh"
 %#include "outbound_queue.hh"
 %#include "rpc_types.hh"
 %#include "transaction.hh"
@@ -12,7 +11,7 @@ namespace hogd {
 /// stores and hashes them without decoding them.
 struct EncodedTxEvent {
   /// XDR(TxEventLog) || XDR(ProposedTransaction).
-  opaque pair<kRPCRecordMaxBytes>;
+  opaque pair<>;
   /// The lengths of the two ends of `pair`, which are what the events hash
   /// covers: the TxEventLog and the NondeterministicProposalData.
   unsigned int event_log_length;

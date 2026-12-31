@@ -33,8 +33,4 @@ const kMaxBytesSignedTransaction = 2'000'000; // 2MB
 /// to make sure it does not overflow the mempool's max RPC message size.
 const kRPCFrameMaxBytes = 10'000; // 10KB
 
-/// kRPCRecordMaxBytes is the most bytes one RPC message can hold: the length in
-/// its record marker has 31 bits.
-const kRPCRecordMaxBytes = 2'147'483'647;
-
 } // namespace hogd
