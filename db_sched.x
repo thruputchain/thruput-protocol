@@ -137,8 +137,8 @@ program DbSched
 
     DbTipResult dbsched_get_tip(void) = 10;
 
-    // Close the block and wait for auth subscribers to acknowledge its
-    // tentative changes before opening a child. Abandon the block on failure.
+    // Close the block and queue its tentative auth changes. A child can open
+    // immediately. Verification waits for the changes on the selected path.
     SnapshotCloseResult dbsched_close_snapshot_with_auth(BlockID) = 11;
 
   }
