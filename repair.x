@@ -13,7 +13,7 @@ namespace hogd {
 // missing transactions (v2)
 
 struct MissingTxs {
-  SignedTransactionHash signed_tx_hashes<>;
+  SignedTransactionHash signed_tx_hashes<kMaxBlockTransactions>;
   ConsensusValue consensus_value;
 };
 
@@ -24,10 +24,11 @@ struct SignedMissingTxs {
   MissingTxs missing_txs;
 };
 
-// The transactions of the MissingTxs it answers, in its order.
+// The transactions of the MissingTxs it answers, in its order, if the
+// answering node has them all.
 // #[rust(untrusted)]
 struct RepairedTxs {
-  SignedTransaction txs<>;
+  OptEncodedTransactions txs;
 };
 
 // #[rust(untrusted)]
