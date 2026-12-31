@@ -64,6 +64,12 @@ default:
   void;
 };
 
+struct SnapshotCloseResult {
+  DbBlockResult closed;
+  // Accounts whose authorization changed in this block alone.
+  ContractAddressBatch accounts;
+};
+
 enum DbShardResult {
   ShardOK = 0
 };
@@ -130,6 +136,10 @@ program DbSched
                                                      ConsensusValue) = 9;
 
     DbTipResult dbsched_get_tip(void) = 10;
+
+    // Close the block and queue its tentative auth changes. A child can open
+    // immediately. Verification waits for the changes on the selected path.
+    SnapshotCloseResult dbsched_close_snapshot_with_auth(BlockID) = 11;
 
   }
   = 1;

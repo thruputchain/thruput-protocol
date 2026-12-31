@@ -1,4 +1,5 @@
 %#include "auth_card.hh"
+%#include "rpc_types.hh"
 %#include "sched_db.hh"
 %#include "transaction.hh"
 %#include "types.hh"
@@ -20,6 +21,14 @@ enum AuthErrorCode {
 
 typedef AuthErrorCode AuthErrorCodeBatch<>;
 
+// Local block IDs identify the path from the committed tip (exclusive)
+// through the snapshot that the proposed block extends (inclusive).
+struct SnapshotAuthParent {
+  BlockID tip;
+  BlockID parent;
+  BlockHeight tip_height;
+};
+
 program AuthMempool {
   version AuthMempool1 {
 
@@ -35,6 +44,11 @@ program AuthMempool {
     // transaction is invalid then the whole block can be rejected.
     // This version can use batch verification to speed up the verification.
     AuthErrorCode authmempool_verify_batch(BlockHeight, SignedTransactionBatch) = 3;
+
+    // Wait for the committed height and the complete path. A newer tip is
+    // stale. A discarded, invalid or unavailable path is kAuthInternal.
+    // Use the newest change per account. Only a deletion proves absence.
+    AuthErrorCodeBatch authmempool_verify_snapshot_transactions(SnapshotAuthParent, SignedTransactionBatch) = 4;
   }
   = 1;
 }
@@ -81,6 +95,14 @@ program AuthDB {
     // Deliver one chunk of a committed block's auth-data changes to the auth
     // server.
     void authdb_forward_key_changes_chunk(KeyChangeChunk) = 2;
+
+    // Stage chunks in order per block, including an empty chunk for no changes.
+    // Blocks may arrive out of order. The committed stream remains independent.
+    bool authdb_stage_snapshot_auth(BlockID, BlockID, KeyChangeChunk) = 3;
+
+    // Discard the block and its descendants, even if delivery is still pending.
+    // The block's height lets the receiver retire the discard at commit.
+    void authdb_discard_snapshot_auth(BlockID, BlockHeight) = 4;
   }
   = 1;
 }
