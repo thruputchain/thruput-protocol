@@ -77,9 +77,11 @@ struct SignedMissingSlot {
 
 // The envelopes the answering node archived at the slot and at its latest
 // commit above it, and its own acceptances of TIMELY with a value above both,
-// in no particular order (see bristlecone's simplex/doc/BACKFILL.md).
+// in no particular order (see bristlecone's simplex/doc/BACKFILL.md); and the
+// quorum sets their votes name, in strictly ascending order of hash.
 struct RepairedSlot {
   BristleconeEnvelopes envelopes;
+  WireBristleconeQuorumSet quorum_sets<kBristleconeMaxSlotQuorumSets>;
 };
 
 // #[rust(untrusted)]
