@@ -465,14 +465,7 @@ struct EventIndexerPullRequest {
 
 struct EventIndexerPulledBlock {
   IndexerOutboxOrigin origin;
-  unsigned int format_version;
-  ConsensusValue consensus_value;
-  /// The block's events file: XDR(TxEventLog) then XDR(ProposedTransaction) for
-  /// each transaction, in no particular order.
-  opaque events_file<>;
-  OutboundMessageBatch outbound_messages;
-  /// Of consensus_value. The indexer recomputes and compares it.
-  IndexerCommittedBlockIdentity identity;
+  IndexerCommittedBlock block;
 };
 
 enum EventIndexerPullOutcome {
