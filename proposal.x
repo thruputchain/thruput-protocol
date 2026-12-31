@@ -10,6 +10,19 @@ namespace hogd {
 /// The most transactions a block may hold.
 const kMaxBlockTransactions = 1000000; // #[rust(const=u32)]
 
+/// The most bytes of nondeterministic data a block may hold. A `ProposalTxs`
+/// at both limits fits in `kDogwoodMaxPayloadBytes`.
+const kMaxNondeterministicDataBytes = 900000000; // #[rust(const=u32)]
+
+/// A transaction of a proposal, and where its nondeterministic data ends.
+struct ProposalTx {
+  /// Identifies an exact signed transaction encoding.
+  SignedTransactionHash signed_hash;
+  /// The end of this transaction's bytes in `ProposalTxs::nondeterministic_data`.
+  /// They start where the previous transaction's end, or at 0 for the first.
+  unsigned int nondeterministic_data_end;
+};
+
 /// Transaction-side payload for a proposal.
 ///
 /// This is the payload a `ConsensusValue` commits to through
@@ -24,15 +37,13 @@ const kMaxBlockTransactions = 1000000; // #[rust(const=u32)]
 struct ProposalTxs {
   ExtensionPoint ext;
 
-  /// Each hash identifies an exact signed transaction encoding. The
-  /// positions of the hashes impose no execution order.
-  SignedTransactionHash signed_hash<kMaxBlockTransactions>;
+  /// The positions of the transactions impose no execution order. The ends
+  /// never decrease, and the last is the length of `nondeterministic_data`.
+  ProposalTx txs<kMaxBlockTransactions>;
 
-  /// Each entry records the proposer's nondeterministic choices for the
-  /// transaction at the same position in `signed_hash`. Validators replay
-  /// those choices to reproduce the header outputs exactly. The two lists
-  /// must have the same length.
-  NondeterministicProposalData nondeterministic_data<kMaxBlockTransactions>;
+  /// Each transaction's XDR-encoded `NondeterministicProposalData`, back to
+  /// back, for validators to replay. A default value must take no bytes.
+  opaque nondeterministic_data<kMaxNondeterministicDataBytes>;
 };
 
 /// The hash that commits to a [`ProposalTxs`]:
