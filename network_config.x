@@ -349,7 +349,7 @@ case kConfigParamMaxOutboundQueueBlockEntries:
   unsigned int max_outbound_queue_block_entries;
 
 case kConfigParamProposalTxsChunkBytes:
-  /// Bytes in each chunk that `ProposalTxsCommit` in proposal.x hashes,
+  /// Bytes in each chunk that `ChunkHashes` in proposal.x holds a hash of,
   /// under the configuration the block executes under. 1048576 if not stated.
   /// The node rejects a genesis that states 0.
   unsigned int proposal_txs_chunk_bytes;
