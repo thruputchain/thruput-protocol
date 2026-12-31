@@ -8,9 +8,9 @@ enum MultiplexMessageType {
 };
 
 // A basis that a validator disseminates.
-// #[rust(untrusted)] #[rust(no_clone)]
+// #[rust(untrusted)]
 struct DisseminatedBasis {
-  ConsensusBasis basis;
+  ConsensusBasis basis; // #[rust(arc)]
 };
 
 // #[rust(no_clone)]
