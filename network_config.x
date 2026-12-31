@@ -31,7 +31,8 @@ enum ConfigParamID {
   kConfigParamMaxSubtransactionOutputBytes = 16,
   kConfigParamMinSyscallApiMinor = 17,
   kConfigParamMaxSyscallApiMinor = 18,
-  kConfigParamMaxOutboundQueueBlockEntries = 19
+  kConfigParamMaxOutboundQueueBlockEntries = 19,
+  kConfigParamProposalTxsChunkBytes = 20
 };
 
 /// One configuration parameter and the value in force for it.
@@ -346,6 +347,12 @@ case kConfigParamMaxOutboundQueueBlockEntries:
   /// it is invalid. `OutboundQueueInsert` fails once the transaction alone is
   /// at the limit, so 0 disables it. 256 if not stated.
   unsigned int max_outbound_queue_block_entries;
+
+case kConfigParamProposalTxsChunkBytes:
+  /// Bytes in each chunk that `ChunkHashes` in proposal.x holds a hash of,
+  /// under the configuration the block executes under. 1048576 if not stated.
+  /// The node rejects a genesis that states 0.
+  unsigned int proposal_txs_chunk_bytes;
 };
 
 /// The parameters a chain states, as a list rather than fixed fields. A new

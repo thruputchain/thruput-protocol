@@ -1,12 +1,29 @@
 // clang-format off
 %#include "validator.hh"
-%#include "parallel.hh"
 %#include "transaction.hh"
 %#include "types.hh"
 %#include "header.hh"
 
 namespace hogd {
 // clang-format on
+
+/// The most transactions a block may hold.
+const kMaxBlockTransactions = 1000000; // #[rust(const=u32)]
+
+/// The most bytes of nondeterministic data a block may hold. A `ProposalTxs`
+/// at both limits fits in `kDogwoodMaxPayloadBytes`.
+const kMaxNondeterministicDataBytes = 900000000; // #[rust(const=u32)]
+
+/// The nondeterministic data of a proposal's transactions, by position.
+// #[rust(no_clone)]
+struct ProposalNondeterministicData {
+  /// Where each transaction's bytes in `data` end; they start at the end
+  /// before. Ends never decrease, and the last is the length of `data`.
+  unsigned int ends<kMaxBlockTransactions>;
+  /// Each transaction's XDR-encoded `NondeterministicProposalData`, back to
+  /// back, for validators to replay. A default value must take no bytes.
+  opaque data<kMaxNondeterministicDataBytes>;
+};
 
 /// Transaction-side payload for a proposal.
 ///
@@ -24,55 +41,40 @@ struct ProposalTxs {
 
   /// Each hash identifies an exact signed transaction encoding. The
   /// positions of the hashes impose no execution order.
-  ParallelSignedTransactionHashBatch signed_hash;
+  SignedTransactionHash signed_hashes<kMaxBlockTransactions>;
 
-  /// Each entry records the proposer's nondeterministic choices for the
-  /// transaction at the same position in `signed_hash`. Validators replay
-  /// those choices to reproduce the header outputs exactly.
-  ParallelNondeterministicProposalDataBatch nondeterministic_data;
+  /// Has one end for each of `signed_hashes`, in the same order.
+  ProposalNondeterministicData nondeterministic_data;
 };
 
-/// Compatibility commitment over `ProposalTxs`.
-///
-/// This is not SHA-256 of the complete canonical XDR, so that the segments of
-/// the two batches can hash in parallel. It is
+/// The hash that commits to a [`ProposalTxs`]:
 ///
 /// ```text
 /// sha256(cxs(DomainSeparator("ProposalTxs")) || cxs(ProposalTxsCommit))
 /// ```
-///
-/// of the [`ProposalTxsCommit`] made from the `ProposalTxs`.
 typedef SHA256Hash ProposalTxsHash; // #[rust(newtype)]
 
-/// The preimage of [`ProposalTxsHash`], the hash that commits to a
-/// [`ProposalTxs`]. As for the other hashes that use a `DomainSeparator` (see
-/// preimage.x), the separator comes before it:
+/// The preimage of [`ProposalTxsHash`]. Each hash in it is that of the
+/// [`ChunkHashes`] of the field's XDR encoding.
 ///
-/// ```text
-/// sha256(cxs(DomainSeparator("ProposalTxs")) || cxs(ProposalTxsCommit))
-/// ```
-///
-/// `DomainSeparator("ProposalTxs")` has an `ext` of 0 and the bytes of the
-/// name as its `domain_separator`. That `ext` belongs to the separator, which
-/// every use of the type shares, and is not the version of this hash: the
-/// `ext` of this struct is.
-///
-/// The struct holds, in place of each of the two batches, the hash that
-/// commits to that batch, given at [`BatchCommit`] in parallel.x. Those two
-/// hashes are all it takes from the batches of the `ProposalTxs`.
-///
-/// Does not travel on network: a node makes it from a `ProposalTxs` to hash
-/// it.
+/// Does not travel on network: a node makes it from a `ProposalTxs`.
 struct ProposalTxsCommit {
-  /// The version of this preimage, whose only value today is 0. It follows
-  /// the `ext` of the `ProposalTxs`: a revision that gives that `ext` a
-  /// second value gives this one the matching value, so that the hash
-  /// commits to the version of the `ProposalTxs`.
+  /// The version of this preimage, whose only value today is 0.
   ExtensionPoint ext;
-  /// The hash that commits to the `signed_hash` batch.
-  SHA256Hash signed_hash_hash;
-  /// The hash that commits to the `nondeterministic_data` batch.
+  /// Commits to `ProposalTxs::signed_hashes`.
+  SHA256Hash signed_hashes_hash;
+  /// Commits to `ProposalTxs::nondeterministic_data`, its ends included.
   SHA256Hash nondeterministic_data_hash;
+};
+
+/// The preimage of a hash over bytes whose chunks can hash in parallel:
+/// `sha256(cxs(DomainSeparator("ChunkHashes")) || cxs(ChunkHashes))`.
+///
+/// Does not travel on network: a node makes it from the bytes.
+struct ChunkHashes {
+  /// The SHA-256 of each `kConfigParamProposalTxsChunkBytes` of the bytes, in
+  /// order. The last chunk may be shorter.
+  SHA256Hash hashes<>;
 };
 
 /// A candidate block: header plus the transaction metadata needed to
