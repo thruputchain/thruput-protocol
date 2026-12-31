@@ -46,16 +46,14 @@ enum SchedulerValidationOutcome {
   SchedulerValidationExecutorFailed = 4,
   SchedulerValidationTooLateToValidate = 5,
   SchedulerValidationUnknownParentBlock = 6,
-  // Proposal batch metadata is malformed or fails to decode (e.g.
-  // segment token/byte counts are inconsistent, XDR deserialization
-  // fails, or signed_hash/nondeterministic_data counts do not match).
+  // The proposal's transactions are malformed (e.g. the lengths of
+  // signed_hash and nondeterministic_data do not match).
   SchedulerValidationMalformed = 7
 };
 
 // Execution inputs only. The scheduler checks network_hash and block_height
-// against the parent's network and successor height. At height one both
-// batches have one segment if nonempty, and each transaction has an empty
-// NondeterministicProposalData record.
+// against the parent's network and successor height. At height one each
+// transaction has an empty NondeterministicProposalData record.
 // #[rust(no_clone)]
 struct SchedulerValidationInput {
   NetworkHash network_hash;
