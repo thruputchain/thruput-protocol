@@ -12,9 +12,33 @@ namespace hogd {
 enum DbSchedResult {
   DbSchedResultOK = 0,
   DbSchedResultError = 1,
-  DbSchedResultInvalidParentId = 2
-  // 3 was DbSchedResultUnfunded.
+  DbSchedResultInvalidParentId = 2,
+  // Reserved for the retired native-token age RPCs.
+  DbSchedResultUnfunded = 3
 };
+
+const kNativeTokenAgeGroupToSchedule = 0;
+const kNativeTokenAgeGroupAlreadyScheduled = 1;
+const kNativeTokenAgeGroupReceived = 2;
+const kNativeTokenAgeNumGroups = 3;
+
+struct NativeTokenAge {
+  ContractAddress address;
+  uint128_xdr num_native_tokens[kNativeTokenAgeNumGroups];
+  BlockHeight average_ages[kNativeTokenAgeNumGroups];
+};
+
+typedef NativeTokenAge NativeTokenAgeBatch<>;
+
+union NativeTokenAgeResult switch (DbSchedResult result)
+{
+case DbSchedResultOK:
+  NativeTokenAge native_token_age;
+default:
+  void;
+};
+
+typedef NativeTokenAgeResult NativeTokenAgeResults<>;
 
 struct DbNativeTokenBalance {
   ContractAddress address;
@@ -80,7 +104,11 @@ program DbSched
     DbAddressAuthDataBatchResult dbsched_get_address_auth_data(
       BlockID, ContractAddressBatch) = 1;
 
-    // Retired procedures 2 and 3 read and wrote scheduler ages.
+    // Retired. Keep these signatures for wire compatibility. Servers return
+    // errors because the scheduler owns its age state.
+    NativeTokenAgeResults dbsched_get_native_token_ages(
+      ContractAddressBatch) = 2;
+    DbSchedResult dbsched_write_native_token_ages(NativeTokenAgeBatch) = 3;
 
     // Examples of valid call sequences to the db:
     //

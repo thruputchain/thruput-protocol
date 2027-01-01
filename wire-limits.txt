@@ -49,6 +49,8 @@ unbounded hogd.DbGatewayItemBatch # predates the U rules
 
 # db_sched.x
 unbounded hogd.DbAddressAuthDataBatchResult.address_auth_data_batch # predates the U rules
+unbounded hogd.NativeTokenAgeBatch # predates the U rules
+unbounded hogd.NativeTokenAgeResults # predates the U rules
 
 # event_rpc.x
 unbounded hogd.EncodedTxEvent.pair # from our own executor; chain configuration bounds its size
