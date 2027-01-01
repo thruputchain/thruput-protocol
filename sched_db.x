@@ -44,8 +44,9 @@ struct Delta {
 // arrive in any order; the db starts the next block's run only after every
 // chunk of this one is acknowledged, so the mempool never has more than one
 // block's run in flight. An address appears in at most one chunk of a block's
-// run (a shard holds one balance per address) and every delta is nonzero. The
-// mempool treats the block's transfers as complete only once every chunk of
+// run (a shard holds one balance per address) and zero denotes a newly created
+// balance whose credit exactly covered storage. The mempool treats the
+// block's transfers as complete only once every chunk of
 // the run has arrived; nothing that gates on a block's transfers may open
 // before that.
 struct NativeTokensTransferredChunk {
@@ -54,8 +55,8 @@ struct NativeTokensTransferredChunk {
   BlockHeight block;
   // This chunk's position in the block's run, from 0, and the run's length.
   // Every chunk of a run carries the same chunk_count, and each index in
-  // [0, chunk_count) is sent exactly once. A block that finalized no nonzero
-  // delta is a run of one empty chunk, so every committed block still sends
+  // [0, chunk_count) is sent exactly once. A block with no balance changes
+  // is a run of one empty chunk, so every committed block still sends
   // a run.
   unsigned int chunk_index;
   unsigned int chunk_count;
