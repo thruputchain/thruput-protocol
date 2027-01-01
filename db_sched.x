@@ -12,35 +12,30 @@ namespace hogd {
 enum DbSchedResult {
   DbSchedResultOK = 0,
   DbSchedResultError = 1,
-  DbSchedResultInvalidParentId = 2,
-  // No native-token age exists. The database creates the age with the
-  // first balance, so a missing age means the sender is unfunded.
-  // Read and decode failures return DbSchedResultError.
-  DbSchedResultUnfunded = 3
+  DbSchedResultInvalidParentId = 2
+  // 3 was DbSchedResultUnfunded.
 };
 
-const kNativeTokenAgeGroupToSchedule = 0;
-const kNativeTokenAgeGroupAlreadyScheduled = 1;
-const kNativeTokenAgeGroupReceived = 2;
-const kNativeTokenAgeNumGroups = 3;
-
-struct NativeTokenAge {
+struct DbNativeTokenBalance {
   ContractAddress address;
-  uint128_xdr num_native_tokens[kNativeTokenAgeNumGroups];
-  BlockHeight average_ages[kNativeTokenAgeNumGroups];
+  uint128_xdr amount;
 };
 
-typedef NativeTokenAge NativeTokenAgeBatch<>;
+// Order is unspecified. A scan visits each balance once, including zeroes.
+const kMaxBalancesPerPage = 65536;
 
-union NativeTokenAgeResult switch (DbSchedResult result)
+struct DbBalancePage {
+  DbNativeTokenBalance balances<kMaxBalancesPerPage>;
+  unsigned hyper remaining;
+};
+
+union DbBalancePageResult switch (DbSchedResult result)
 {
 case DbSchedResultOK:
-  NativeTokenAge native_token_age;
+  DbBalancePage page;
 default:
   void;
 };
-
-typedef NativeTokenAgeResult NativeTokenAgeResults<>;
 
 union DbAddressAuthDataBatchResult switch (DbSchedResult result)
 {
@@ -85,9 +80,7 @@ program DbSched
     DbAddressAuthDataBatchResult dbsched_get_address_auth_data(
       BlockID, ContractAddressBatch) = 1;
 
-    NativeTokenAgeResults dbsched_get_native_token_ages(
-      ContractAddressBatch) = 2;
-    DbSchedResult dbsched_write_native_token_ages(NativeTokenAgeBatch) = 3;
+    // Retired procedures 2 and 3 read and wrote scheduler ages.
 
     // Examples of valid call sequences to the db:
     //
@@ -130,6 +123,11 @@ program DbSched
                                                      ConsensusValue) = 9;
 
     DbTipResult dbsched_get_tip(void) = 10;
+
+    // One scheduler scans the recovered height before commits start. Pass
+    // zero to start, then each nonzero remaining count to fetch the next page.
+    DbBalancePageResult dbsched_get_balance_page(BlockHeight, unsigned hyper)
+    = 11;
 
   }
   = 1;
