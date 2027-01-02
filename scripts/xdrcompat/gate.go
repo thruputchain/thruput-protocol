@@ -129,6 +129,24 @@ func MissingGatedFiles(repo string, g *Gate, base, head string) ([]string, error
 	return missing, nil
 }
 
+// MissingGatedPrograms returns gated program numbers that no model declares,
+// for the same reason as MissingGatedFiles.
+func MissingGatedPrograms(g *Gate, models ...*Model) []uint32 {
+	declared := map[uint32]bool{}
+	for _, m := range models {
+		for _, p := range m.Programs {
+			declared[uint32(p.Number)] = true
+		}
+	}
+	var missing []uint32
+	for _, num := range sortedIntKeys(g.Programs) {
+		if !declared[num] {
+			missing = append(missing, num)
+		}
+	}
+	return missing
+}
+
 // loadGateAt reads rpc-gate.txt from ref with git. The working directory is
 // never read. A missing file is an empty gate; any git failure is an error.
 func loadGateAt(repo, ref string) (*Gate, error) {
@@ -253,6 +271,7 @@ func gatedProgramNumbers(g *Gate, models ...*Model) map[uint32]bool {
 //  5. A gated program keeps at least one version across a change, even when
 //     the removed versions are retired. Otherwise a peer built before the
 //     change and one built after it share no version.
+//  6. A gated program may not drop its newest version and keep an older one.
 func versionLifecycleFindings(g *Gate, base, head *Model, gated map[uint32]bool) []Finding {
 	var out []Finding
 	for _, num := range sortedIntKeys(g.BaseRetired) {
@@ -272,12 +291,29 @@ func versionLifecycleFindings(g *Gate, base, head *Model, gated map[uint32]bool)
 			})
 		}
 	}
-	for _, pk := range sortedKeys(base.Programs) {
-		p := base.Programs[pk]
-		num := uint32(p.Number)
-		issued := sortedIntKeys(p.Versions)
+	for _, num := range sortedIntKeys(g.Retired) {
+		name, newest, added := "", -1, false
+		for _, p := range base.Programs {
+			if uint32(p.Number) == num {
+				name = p.Name
+				for vn := range p.Versions {
+					newest = max(newest, vn)
+				}
+			}
+		}
+		for _, p := range head.Programs {
+			if uint32(p.Number) == num && name == "" {
+				name, added = p.Name, true
+			}
+		}
+		// A program this change adds has issued nothing. One that neither
+		// model declares may come from an excluded file, and an empty base (an
+		// initial push) says nothing about what was issued.
+		if name == "" || added && len(base.Programs) == 0 {
+			continue
+		}
 		for _, vn := range sortedIntKeys(g.Retired[num]) {
-			if g.BaseRetired[num][vn] || len(issued) == 0 || int(vn) <= issued[len(issued)-1] {
+			if g.BaseRetired[num][vn] || int(vn) <= newest {
 				continue
 			}
 			out = append(out, Finding{
@@ -286,7 +322,7 @@ func versionLifecycleFindings(g *Gate, base, head *Model, gated map[uint32]bool)
 				Detail:        fmt.Sprintf("is listed as retired in %s but was never issued", gateFile),
 				Remedy:        "remove the `retired` line; once merged it reserves the number for good",
 				HeadOrigin:    gateFile,
-				Program:       p.Name,
+				Program:       name,
 				ProgramNumber: &num,
 				Version:       &vn,
 				Gated:         true,
@@ -302,7 +338,25 @@ func versionLifecycleFindings(g *Gate, base, head *Model, gated map[uint32]bool)
 			continue
 		}
 		was, now := sortedIntKeys(p.Versions), sortedIntKeys(np.Versions)
-		if len(was) == 0 || slices.ContainsFunc(was, func(vn int) bool { return np.Versions[vn] != nil }) {
+		if len(was) == 0 {
+			continue
+		}
+		if slices.ContainsFunc(was, func(vn int) bool { return np.Versions[vn] != nil }) {
+			// Dropping the newest version strands the older one: the dropped
+			// number is reserved, and the next one would not be adjacent.
+			if newest := was[len(was)-1]; now[len(now)-1] < newest {
+				out = append(out, Finding{
+					Rule:          "R9",
+					Subject:       fmt.Sprintf("program %s (0x%x)", p.Name, num),
+					Detail:        fmt.Sprintf("drops its newest version %d and keeps an older one: %v -> %v", newest, was, now),
+					Remedy:        "retire the oldest version instead; no later version could be adjacent to the one left",
+					BaseOrigin:    allOrigins(p),
+					HeadOrigin:    allOrigins(np),
+					Program:       p.Name,
+					ProgramNumber: &num,
+					Gated:         true,
+				})
+			}
 			continue
 		}
 		out = append(out, Finding{

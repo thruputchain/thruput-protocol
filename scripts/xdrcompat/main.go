@@ -258,6 +258,9 @@ func main() {
 	for _, f := range missing {
 		fmt.Fprintf(os.Stderr, "warning: rpc-gate.txt gates %s, which exists at neither revision\n", f)
 	}
+	for _, num := range MissingGatedPrograms(gate, baseModel, headModel) {
+		fmt.Fprintf(os.Stderr, "warning: rpc-gate.txt gates program 0x%x, which neither revision declares\n", num)
+	}
 	findings := GatedCheck(gate, baseModel, headModel)
 	baseLimits, headLimits, enforced, err := LoadWireLimits(*repo, *base, *head)
 	if err != nil {

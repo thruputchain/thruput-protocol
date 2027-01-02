@@ -1260,3 +1260,69 @@ func TestInlineLabelsAndBoundsAreNotTypeReferences(t *testing.T) {
 		t.Fatalf("an enum that only shares a name with a bound stays open: %#v", got)
 	}
 }
+
+func TestDroppingTheNewestVersionIsGated(t *testing.T) {
+	base := model(t, map[string]string{"gw.x": "program Gw { version Gw1 { void a(void) = 1; } = 1; version Gw2 { void a(void) = 1; } = 2; } = 0x20000001;"})
+	head := model(t, map[string]string{"gw.x": "program Gw { version Gw1 { void a(void) = 1; } = 1; } = 0x20000001;"})
+	got := GatedCheck(mustGate(t, "gate gw.x\nretired 0x20000001 2 # rolled back\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R9" || !got[0].Gated || !strings.Contains(got[0].Detail, "drops its newest version 2") {
+		t.Fatalf("want one gated R9: %#v", got)
+	}
+}
+
+func TestRetiringAVersionOfAnAddedProgramIsGated(t *testing.T) {
+	const other = "program Other { version Other1 { void a(void) = 1; } = 1; } = 0x20000002; "
+	const gw = "program Gw { version Gw1 { void a(void) = 1; } = 1; } = 0x20000001;"
+	gate := mustGate(t, "gate gw.x\nretired 0x20000001 2 # typo\n")
+	base, head := model(t, map[string]string{"gw.x": other}), model(t, map[string]string{"gw.x": other + gw})
+	got := GatedCheck(gate, base, head)
+	if len(got) != 1 || got[0].Rule != "R10" || !got[0].Gated || !strings.Contains(got[0].Detail, "never issued") {
+		t.Fatalf("want one gated R10: %#v", got)
+	}
+	if got := GatedCheck(gate, base, base); len(got) != 0 {
+		t.Fatalf("a program from an excluded file may be retired: %#v", got)
+	}
+	if got := GatedCheck(gate, newModel(), head); len(got) != 0 {
+		t.Fatalf("an empty base says nothing about what was issued: %#v", got)
+	}
+}
+
+func TestUndeclaredGatedProgramIsReported(t *testing.T) {
+	m := model(t, map[string]string{"gw.x": "program Gw { version Gw1 { void a(void) = 1; } = 1; } = 0x20000001;"})
+	got := MissingGatedPrograms(mustGate(t, "gate program 0x20000001\ngate program 0x20000002\n"), m, m)
+	if !slices.Equal(got, []uint32{0x20000002}) {
+		t.Fatalf("want only the undeclared number: %x", got)
+	}
+}
+
+func TestEnumCaseAliasResolvesInItsOwnScope(t *testing.T) {
+	for name, files := range map[string]func(string) map[string]string{
+		"anonymous enum in a typedef": func(value string) map[string]string {
+			return map[string]string{
+				"codes.x": "typedef enum { BASE_OK = " + value + " } Code;",
+				"gw.x":    "enum Reply { OK = BASE_OK }; program Gw { version Gw1 { Reply get(void) = 1; } = 1; } = 0x20000001;",
+			}
+		},
+		"constant of the same name elsewhere": func(value string) map[string]string {
+			return map[string]string{
+				"other.x": "namespace other { const READY = 9; }",
+				"gw.x": "namespace gw { enum Base { READY = " + value + " }; enum Reply { OK = READY };" +
+					"program Gw { version Gw1 { Reply get(void) = 1; } = 1; } = 0x20000001; }",
+			}
+		},
+		"constant alias declared elsewhere": func(value string) map[string]string {
+			return map[string]string{
+				"other.x": "const BASE = " + value + "; const ALIAS = BASE;",
+				"gw.x": "namespace gw { enum Local { BASE = 9 }; enum Reply { OK = ALIAS };" +
+					"program Gw { version Gw1 { Reply get(void) = 1; } = 1; } = 0x20000001; }",
+			}
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := GatedCheck(mustGate(t, "gate program 0x20000001\n"), model(t, files("1")), model(t, files("2")))
+			if !slices.ContainsFunc(got, func(f Finding) bool { return f.Gated && strings.Contains(f.Subject, "Reply") }) {
+				t.Fatalf("want a gated R4 for the aliased case: %#v", got)
+			}
+		})
+	}
+}

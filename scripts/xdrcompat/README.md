@@ -98,7 +98,8 @@ allow-versions 0x20000000 3 # v1 stays until the v0.2 clients are gone
   finding.
 - `gate program <program-number>`: gates one program without gating the other
   programs in its file. Findings that carry that number are gated, including a
-  renumbering to or from it.
+  renumbering to or from it. A number that neither revision declares prints a
+  warning on stderr.
 - Enums that a gated program reaches through its arguments and results are
   closed too, wherever they are declared. Adding, removing, or renumbering a
   case of one is a gated R4 finding. So is a procedure that keeps its number
@@ -110,12 +111,16 @@ allow-versions 0x20000000 3 # v1 stays until the v0.2 clients are gone
   programs can share a short name. The R7 "version removed" finding for that
   version is dropped; deleting the whole program is still reported. A retired
   number stays reserved: declaring it again, or deleting its `retired` line,
-  is a gated R10 finding. So is retiring a version that was never issued.
+  is a gated R10 finding. So is retiring a version that was never issued,
+  including any version of a program that the same change adds.
 - `allow-versions <program-number> <max> # <reason>`: a gated program may
   declare at most two versions at once (N and N+1). More is a gated R9 finding
   unless this line raises the limit. The reason is required. The versions a
   gated program declares must be adjacent; a gap is a gated R9 finding. A
   program stays gated for a change that moves it out of a gated file.
+- A gated program may not drop its newest version and keep an older one. The
+  dropped number is reserved, so the next version would not be adjacent. This is
+  a gated R9 finding.
 - A gated program must keep at least one version it had at the base. Replacing
   every version in one change is a gated R9 finding, even when the old ones are
   `retired`: a peer built before the change and one built after it could not

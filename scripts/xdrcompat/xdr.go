@@ -647,21 +647,28 @@ func (m *Model) lookup(ns, n string) (string, bool) {
 // constLookup resolves v by one level, returning the value as declared and
 // whether v named a constant at all. An unresolvable name returns itself.
 func (m *Model) constLookup(ns, v string) (string, bool) {
-	if c := m.Constants[qualify(ns, v)]; c != nil {
+	if c := m.constant(ns, v); c != nil {
 		return c.Value, true
 	}
-	got := ""
-	count := 0
+	return v, false
+}
+
+// constant finds the constant v names: the one in ns, or else the only one of
+// that name.
+func (m *Model) constant(ns, v string) *Constant {
+	if c := m.Constants[qualify(ns, v)]; c != nil {
+		return c
+	}
+	var got *Constant
 	for k, c := range m.Constants {
 		if k == v || strings.HasSuffix(k, "."+v) {
-			got = c.Value
-			count++
+			if got != nil {
+				return nil
+			}
+			got = c
 		}
 	}
-	if count == 1 {
-		return got, true
-	}
-	return v, false
+	return got
 }
 
 // constValue resolves v to a terminal value, following constant aliases.
@@ -763,12 +770,18 @@ func (m *Model) wireStruct(s *Struct, ns string, seen map[string]bool) string {
 // enumValue resolves the value of an enum case, in decimal so that two
 // spellings of one number compare equal.
 func (m *Model) enumValue(ns, raw string) string {
-	v := m.constValue(ns, raw)
-	// A case may name a case of another enum; each name is followed once.
-	for seen := map[string]bool{}; !seen[v]; {
-		seen[v] = true
-		if e, target, ok := m.enumCase(ns, v); ok {
-			ns, v = e.Namespace, m.constValue(e.Namespace, target)
+	v := raw
+	// A case may name a constant or a case of another enum. A name declared in
+	// ns wins over one elsewhere; each name is followed once.
+	for seen := map[string]bool{}; !seen[qualify(ns, v)]; {
+		seen[qualify(ns, v)] = true
+		c := m.constant(ns, v)
+		in, target, ok := m.enumCase(ns, v)
+		// The value is resolved where it was declared.
+		if c != nil && (c.Namespace == ns || !ok || in != ns) {
+			ns, v = c.Namespace, c.Value
+		} else if ok {
+			ns, v = in, target
 		}
 	}
 	if n, err := strconv.ParseInt(strings.ReplaceAll(v, "'", ""), 0, 64); err == nil {
@@ -777,24 +790,35 @@ func (m *Model) enumValue(ns, raw string) string {
 	return v
 }
 
-// enumCase finds the one enum case called name, preferring the namespace ns.
-func (m *Model) enumCase(ns, name string) (*Enum, string, bool) {
-	var local, all []*Enum
-	for _, k := range sortedKeys(m.Enums) {
-		if e := m.Enums[k]; e.Cases[name] != "" {
-			all = append(all, e)
-			if e.Namespace == ns {
-				local = append(local, e)
+// enumCase finds the one enum case called name, preferring the namespace ns,
+// and returns the namespace and value it is declared with. An anonymous enum in
+// a typedef puts its cases in scope too.
+func (m *Model) enumCase(ns, name string) (string, string, bool) {
+	type match struct{ ns, value string }
+	var local, all []match
+	add := func(in string, cases map[string]string) {
+		if value := cases[name]; value != "" {
+			all = append(all, match{in, value})
+			if in == ns {
+				local = append(local, match{in, value})
 			}
+		}
+	}
+	for _, k := range sortedKeys(m.Enums) {
+		add(m.Enums[k].Namespace, m.Enums[k].Cases)
+	}
+	for _, k := range sortedKeys(m.Typedefs) {
+		if td := m.Typedefs[k]; td.Type.Enum != nil {
+			add(td.Namespace, td.Type.Enum.Cases)
 		}
 	}
 	if len(local) == 0 {
 		local = all
 	}
 	if len(local) != 1 {
-		return nil, "", false
+		return "", "", false
 	}
-	return local[0], local[0].Cases[name], true
+	return local[0].ns, local[0].value, true
 }
 
 // enumValues renders the resolved values of an enum's cases.
