@@ -116,6 +116,12 @@ allow-versions 0x20000000 3 # v1 stays until the v0.2 clients are gone
   unless this line raises the limit. The reason is required. The versions a
   gated program declares must be adjacent; a gap is a gated R9 finding. A
   program stays gated for a change that moves it out of a gated file.
+- A gated program must keep at least one version it had at the base. Replacing
+  every version in one change is a gated R9 finding, even when the old ones are
+  `retired`: a peer built before the change and one built after it could not
+  talk. Add the new version first and retire the old one later. The tool
+  compares two revisions and does not know about releases, so reviewers check
+  that a release went out between the two changes.
 
 The tool reads `rpc-gate.txt` with git from both revisions, never from the
 working directory. Gated files are the union of the base and head `gate` lines,

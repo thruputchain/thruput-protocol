@@ -138,6 +138,9 @@ How the tool applies the gate:
   (`0x20000000`) or decimal, not a name, because two programs can share a short
   name. A retirement lands in the same PR that removes the version block. The
   base's `retired` lines keep their numbers reserved.
+- A gated program keeps at least one version across a PR, even if it retires
+  the others. Add the new version in one release and retire the old one in a
+  later release.
 - A gated program declares at most two versions at once.
   `allow-versions <program-number> <max> # <reason>` raises that limit.
 - Exit codes: 0 clean, 1 advisory findings only, 3 a gated finding, 2 error.

@@ -257,6 +257,9 @@ func gatedProgramNumbers(g *Gate, models ...*Model) map[uint32]bool {
 //  3. The live versions of a gated program are adjacent.
 //  4. A version that was never issued may not be retired, because the
 //     retirement would reserve its number for good.
+//  5. A gated program keeps at least one version across a change, even when
+//     the removed versions are retired. Otherwise a peer built before the
+//     change and one built after it share no version.
 func versionLifecycleFindings(g *Gate, base, head *Model, gated map[uint32]bool) []Finding {
 	var out []Finding
 	for _, num := range sortedIntKeys(g.BaseRetired) {
@@ -296,6 +299,30 @@ func versionLifecycleFindings(g *Gate, base, head *Model, gated map[uint32]bool)
 				Gated:         true,
 			})
 		}
+	}
+	pm := stableMatches(base.Programs, head.Programs, func(p *Program) (string, string) { return p.Name, firstOrigin(p) })
+	for _, pk := range sortedKeys(base.Programs) {
+		p, np := base.Programs[pk], head.Programs[pm[pk]]
+		num := uint32(p.Number)
+		// R7 reports a deleted program, and no retirement excuses it.
+		if np == nil || !gated[num] {
+			continue
+		}
+		was, now := sortedIntKeys(p.Versions), sortedIntKeys(np.Versions)
+		if len(was) == 0 || slices.ContainsFunc(was, func(vn int) bool { return np.Versions[vn] != nil }) {
+			continue
+		}
+		out = append(out, Finding{
+			Rule:          "R9",
+			Subject:       fmt.Sprintf("program %s (0x%x)", p.Name, num),
+			Detail:        fmt.Sprintf("has no version in common with the base: %v -> %v", was, now),
+			Remedy:        "add the new version next to an old one; retire the old one in a later release, once no supported release calls it",
+			BaseOrigin:    allOrigins(p),
+			HeadOrigin:    allOrigins(np),
+			Program:       p.Name,
+			ProgramNumber: &num,
+			Gated:         true,
+		})
 	}
 	for _, pk := range sortedKeys(head.Programs) {
 		p := head.Programs[pk]

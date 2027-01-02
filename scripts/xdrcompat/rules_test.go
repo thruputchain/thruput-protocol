@@ -1262,6 +1262,40 @@ func TestLiveVersionsOfAGatedProgramAreAdjacent(t *testing.T) {
 	}
 }
 
+func TestGatedProgramKeepsAVersionAcrossAChange(t *testing.T) {
+	gw := func(versions ...int) *Model {
+		var body strings.Builder
+		for _, v := range versions {
+			fmt.Fprintf(&body, "version Gw%d { void a(void) = 1; } = %d; ", v, v)
+		}
+		return model(t, map[string]string{"gw.x": "program Gw { " + body.String() + "} = 0x20000001;"})
+	}
+	retired := "retired 0x20000001 1 # drained\n"
+	for name, tc := range map[string]struct {
+		gate       string
+		base, head *Model
+		want       int
+	}{
+		"replaced in one change":  {"gate gw.x\n" + retired, gw(1), gw(2), 1},
+		"gated by number":         {"gate program 0x20000001\n" + retired, gw(1), gw(2), 1},
+		"both versions replaced":  {"gate gw.x\n" + retired + "retired 0x20000001 2 # drained\n", gw(1, 2), gw(3, 4), 1},
+		"new version added":       {"gate gw.x\n", gw(1), gw(1, 2), 0},
+		"old version retired":     {"gate gw.x\n" + retired, gw(1, 2), gw(2), 0},
+		"window moved by one":     {"gate gw.x\n" + retired, gw(1, 2), gw(2, 3), 0},
+		"program that is ungated": {retired, gw(1), gw(2), 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			got := GatedCheck(mustGate(t, tc.gate), tc.base, tc.head)
+			if len(got) != tc.want {
+				t.Fatalf("want %d findings: %#v", tc.want, got)
+			}
+			if tc.want == 1 && (got[0].Rule != "R9" || !got[0].Gated || !strings.Contains(got[0].Detail, "no version in common")) {
+				t.Fatalf("want a gated R9 for the lost overlap: %#v", got)
+			}
+		})
+	}
+}
+
 func TestInlineLabelsAndBoundsAreNotTypeReferences(t *testing.T) {
 	files := func(limit string) map[string]string {
 		return map[string]string{
