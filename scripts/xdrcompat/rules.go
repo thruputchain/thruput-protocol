@@ -249,9 +249,9 @@ func Check(base, head *Model) []Finding {
 	for _, bk := range sortedKeys(em) {
 		a, b := base.Enums[bk], head.Enums[em[bk]]
 		for _, c := range sortedKeys(a.Cases) {
-			ov := base.constValue(a.Namespace, a.Cases[c])
+			ov := base.enumValue(a.Namespace, a.Cases[c])
 			raw, present := b.Cases[c]
-			nv := head.constValue(b.Namespace, raw)
+			nv := head.enumValue(b.Namespace, raw)
 			if !present {
 				out = append(out, Finding{Rule: "R4", Subject: "enum " + a.Name, Detail: fmt.Sprintf("case %s = %s was removed", c, ov), Remedy: "enum cases are append-only; retired names stay declared", BaseOrigin: a.Origin.Path, HeadOrigin: b.Origin.Path, baseEnum: bk, headEnum: em[bk]})
 			} else if nv != ov {

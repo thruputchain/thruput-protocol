@@ -656,7 +656,7 @@ func TestParseGate(t *testing.T) {
 	if !g.Files["operator.x"] || len(g.Files) != 1 || !g.Retired[0x20000000][1] || !g.Retired[0x20000000][3] {
 		t.Fatalf("parsed: %#v", g)
 	}
-	for _, bad := range []string{"frobnicate x.x\n", "gate\n", "retired 0x20000000\n", "retired 0x20000000 1\n", "retired 0x20000000 1 #\n", "retired 0x20000000 x # bad\n", "retired Operator 1 # bad\n", "allow-versions 0x20000000 3\n", "allow-versions 0x20000000 0 # bad\n", "gate a.x b.x\n"} {
+	for _, bad := range []string{"frobnicate x.x\n", "gate\n", "retired 0x20000000\n", "retired 0x20000000 1\n", "retired 0x20000000 1 #\n", "retired 0x20000000 x # bad\n", "retired Operator 1 # bad\n", "allow-versions 0x20000000 3\n", "allow-versions 0x20000000 0 # bad\n", "gate a.x b.x\n", "gate program\n"} {
 		if _, err := ParseGate(bad); err == nil {
 			t.Fatalf("%q should be an error", bad)
 		}
@@ -1156,6 +1156,32 @@ func TestEnumValueSpellingIsNotAChange(t *testing.T) {
 	}
 	if got := GatedCheck(mustGate(t, "gate gw.x\n"), model(t, files("A")), model(t, files("B"))); len(got) != 0 {
 		t.Fatalf("10 and 0x0a are one value: %#v", got)
+	}
+	same := func(value string) map[string]string {
+		return map[string]string{"gw.x": "enum A { A1 = " + value + " }; union U switch (A a) { case A1: int n; };" +
+			"program Gw { version Gw1 { U get(void) = 1; } = 1; } = 0x20000001;"}
+	}
+	if got := GatedCheck(mustGate(t, "gate gw.x\n"), model(t, same("10")), model(t, same("0x0a"))); len(got) != 0 {
+		t.Fatalf("respelling a case is not a renumbering: %#v", got)
+	}
+}
+
+func TestImplicitEnumValuesAreErrors(t *testing.T) {
+	for _, src := range []string{"enum Code { OK, FAILED };", "struct S { enum { OK, FAILED } code; };"} {
+		if err := Parse(src, newModel(), "wire.x"); err == nil || !strings.Contains(err.Error(), "explicit value") {
+			t.Fatalf("%s: %v", src, err)
+		}
+	}
+}
+
+func TestRetiringAVersionThatWasNeverIssuedIsGated(t *testing.T) {
+	m := model(t, map[string]string{"gw.x": "program Gw { version Gw2 { void a(void) = 1; } = 2; } = 0x20000001;"})
+	got := GatedCheck(mustGate(t, "gate gw.x\nretired 0x20000001 3 # typo\n"), m, m)
+	if len(got) != 1 || got[0].Rule != "R10" || !got[0].Gated || !strings.Contains(got[0].Detail, "never issued") {
+		t.Fatalf("want one gated R10: %#v", got)
+	}
+	if got := GatedCheck(mustGate(t, "gate gw.x\nretired 0x20000001 1 # gone before the gate\n"), m, m); len(got) != 0 {
+		t.Fatalf("an older version may be recorded as retired: %#v", got)
 	}
 }
 

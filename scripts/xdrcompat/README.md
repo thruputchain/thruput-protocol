@@ -110,7 +110,7 @@ allow-versions 0x20000000 3 # v1 stays until the v0.2 clients are gone
   programs can share a short name. The R7 "version removed" finding for that
   version is dropped; deleting the whole program is still reported. A retired
   number stays reserved: declaring it again, or deleting its `retired` line,
-  is a gated R10 finding.
+  is a gated R10 finding. So is retiring a version that was never issued.
 - `allow-versions <program-number> <max> # <reason>`: a gated program may
   declare at most two versions at once (N and N+1). More is a gated R9 finding
   unless this line raises the limit. The reason is required. The versions a

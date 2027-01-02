@@ -54,7 +54,7 @@ func ParseGate(text string) (*Gate, error) {
 			continue
 		}
 		switch {
-		case f[0] == "gate" && len(f) == 2:
+		case f[0] == "gate" && len(f) == 2 && f[1] != "program":
 			g.Files[f[1]] = true
 		case f[0] == "gate" && len(f) == 3 && f[1] == "program":
 			num, err := parseNumber(f[2])
@@ -218,7 +218,7 @@ func GatedCheck(g *Gate, base, head *Model) []Finding {
 	}
 	findings = append(findings, closedEnumAdditions(g, base, head, baseReach, headReach)...)
 	findings = append(findings, closedEnumUseSites(base, head, gated)...)
-	findings = append(findings, versionLifecycleFindings(g, head, gated)...)
+	findings = append(findings, versionLifecycleFindings(g, base, head, gated)...)
 	// ApplyGate knows only the listed programs, not those gated by their file.
 	for i, f := range findings {
 		if f.ProgramNumber != nil && gated[*f.ProgramNumber] {
@@ -255,7 +255,9 @@ func gatedProgramNumbers(g *Gate, models ...*Model) map[uint32]bool {
 //  2. A gated program may carry at most defaultMaxLiveVersions (N and N+1)
 //     concurrent version blocks unless overridden via `allow-versions`.
 //  3. The live versions of a gated program are adjacent.
-func versionLifecycleFindings(g *Gate, head *Model, gated map[uint32]bool) []Finding {
+//  4. A version that was never issued may not be retired, because the
+//     retirement would reserve its number for good.
+func versionLifecycleFindings(g *Gate, base, head *Model, gated map[uint32]bool) []Finding {
 	var out []Finding
 	for _, num := range sortedIntKeys(g.BaseRetired) {
 		for _, vn := range sortedIntKeys(g.BaseRetired[num]) {
@@ -268,6 +270,27 @@ func versionLifecycleFindings(g *Gate, head *Model, gated map[uint32]bool) []Fin
 				Detail:        fmt.Sprintf("its `retired` line was removed from %s", gateFile),
 				Remedy:        "keep the line; a retired version number stays reserved",
 				HeadOrigin:    gateFile,
+				ProgramNumber: &num,
+				Version:       &vn,
+				Gated:         true,
+			})
+		}
+	}
+	for _, pk := range sortedKeys(base.Programs) {
+		p := base.Programs[pk]
+		num := uint32(p.Number)
+		issued := sortedIntKeys(p.Versions)
+		for _, vn := range sortedIntKeys(g.Retired[num]) {
+			if g.BaseRetired[num][vn] || len(issued) == 0 || int(vn) <= issued[len(issued)-1] {
+				continue
+			}
+			out = append(out, Finding{
+				Rule:          "R10",
+				Subject:       fmt.Sprintf("program 0x%x version %d", num, vn),
+				Detail:        fmt.Sprintf("is listed as retired in %s but was never issued", gateFile),
+				Remedy:        "remove the `retired` line; once merged it reserves the number for good",
+				HeadOrigin:    gateFile,
+				Program:       p.Name,
 				ProgramNumber: &num,
 				Version:       &vn,
 				Gated:         true,
