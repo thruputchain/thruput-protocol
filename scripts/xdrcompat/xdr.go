@@ -764,10 +764,37 @@ func (m *Model) wireStruct(s *Struct, ns string, seen map[string]bool) string {
 // spellings of one number compare equal.
 func (m *Model) enumValue(ns, raw string) string {
 	v := m.constValue(ns, raw)
+	// A case may name a case of another enum; each name is followed once.
+	for seen := map[string]bool{}; !seen[v]; {
+		seen[v] = true
+		if e, target, ok := m.enumCase(ns, v); ok {
+			ns, v = e.Namespace, m.constValue(e.Namespace, target)
+		}
+	}
 	if n, err := strconv.ParseInt(strings.ReplaceAll(v, "'", ""), 0, 64); err == nil {
 		return strconv.FormatInt(n, 10)
 	}
 	return v
+}
+
+// enumCase finds the one enum case called name, preferring the namespace ns.
+func (m *Model) enumCase(ns, name string) (*Enum, string, bool) {
+	var local, all []*Enum
+	for _, k := range sortedKeys(m.Enums) {
+		if e := m.Enums[k]; e.Cases[name] != "" {
+			all = append(all, e)
+			if e.Namespace == ns {
+				local = append(local, e)
+			}
+		}
+	}
+	if len(local) == 0 {
+		local = all
+	}
+	if len(local) != 1 {
+		return nil, "", false
+	}
+	return local[0], local[0].Cases[name], true
 }
 
 // enumValues renders the resolved values of an enum's cases.
@@ -815,7 +842,7 @@ func (m *Model) unionLabelValue(u *Union, value, ns string) string {
 			}
 		}
 	}
-	return value
+	return m.enumValue(ns, value)
 }
 func (m *Model) procWireSignature(p Proc, ns string) string {
 	a := make([]string, len(p.Args))

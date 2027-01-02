@@ -1166,6 +1166,29 @@ func TestEnumValueSpellingIsNotAChange(t *testing.T) {
 	}
 }
 
+func TestEnumCaseAliasesResolve(t *testing.T) {
+	files := func(value string) map[string]string {
+		return map[string]string{
+			"enums.x": "enum Base { BASE_OK = " + value + " }; enum Reply { OK = BASE_OK };",
+			"gw.x":    "program Gw { version Gw1 { Reply get(void) = 1; } = 1; } = 0x20000001;",
+		}
+	}
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), model(t, files("0")), model(t, files("1")))
+	if !slices.ContainsFunc(got, func(f Finding) bool { return f.Gated && f.Subject == "enum Reply" }) {
+		t.Fatalf("want a gated R4 for the aliased case: %#v", got)
+	}
+}
+
+func TestUnionLabelSpellingIsNotALayoutChange(t *testing.T) {
+	files := func(label string) map[string]string {
+		return map[string]string{"gw.x": "enum A { READY = 0x0a }; union U switch (A a) { case " + label + ": int n; };" +
+			"program Gw { version Gw1 { U get(void) = 1; } = 1; } = 0x20000001;"}
+	}
+	if got := GatedCheck(mustGate(t, "gate gw.x\n"), model(t, files("READY")), model(t, files("0x0a"))); len(got) != 0 {
+		t.Fatalf("both labels are 10: %#v", got)
+	}
+}
+
 func TestImplicitEnumValuesAreErrors(t *testing.T) {
 	for _, src := range []string{"enum Code { OK, FAILED };", "struct S { enum { OK, FAILED } code; };"} {
 		if err := Parse(src, newModel(), "wire.x"); err == nil || !strings.Contains(err.Error(), "explicit value") {
