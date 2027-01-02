@@ -217,12 +217,14 @@ func GatedCheck(g *Gate, base, head *Model) []Finding {
 		}
 	}
 	findings = append(findings, closedEnumAdditions(g, base, head, baseReach, headReach)...)
-	// A changed enum already explains a changed use site, so report use sites
-	// only when nothing else does.
-	if !slices.ContainsFunc(findings, func(f Finding) bool { return f.Rule == "R4" && f.Gated }) {
-		findings = append(findings, closedEnumUseSites(base, head, gated)...)
-	}
+	findings = append(findings, closedEnumUseSites(base, head, gated)...)
 	findings = append(findings, versionLifecycleFindings(g, head, gated)...)
+	// ApplyGate knows only the listed programs, not those gated by their file.
+	for i, f := range findings {
+		if f.ProgramNumber != nil && gated[*f.ProgramNumber] {
+			findings[i].Gated = true
+		}
+	}
 	return ApplyGate(g, findings)
 }
 
@@ -419,19 +421,15 @@ func reachableEnums(m *Model, gated map[uint32]bool) map[string]string {
 // closedEnumUseSites reports a procedure of a gated program that keeps its
 // number and layout but carries different enum values in some field, for
 // example because its result changed to another enum with more cases. Both enums
-// are one integer on the wire, so the signature check does not see it.
+// are one integer on the wire, so the signature check does not see it. A field
+// that keeps its enum is left to the findings about that enum.
 func closedEnumUseSites(base, head *Model, gated map[uint32]bool) []Finding {
-	headByNumber := map[int]*Program{}
-	for _, pk := range sortedKeys(head.Programs) {
-		p := head.Programs[pk]
-		if _, exists := headByNumber[p.Number]; !exists {
-			headByNumber[p.Number] = p
-		}
-	}
+	pm := stableMatches(base.Programs, head.Programs, func(p *Program) (string, string) { return p.Name, firstOrigin(p) })
+	em := stableMatches(base.Enums, head.Enums, func(d *Enum) (string, string) { return d.Name, d.Origin.Path })
 	var out []Finding
 	for _, pk := range sortedKeys(base.Programs) {
 		p := base.Programs[pk]
-		np := headByNumber[p.Number]
+		np := head.Programs[pm[pk]]
 		if np == nil || !gated[uint32(p.Number)] {
 			continue
 		}
@@ -453,7 +451,7 @@ func closedEnumUseSites(base, head *Model, gated map[uint32]bool) []Finding {
 				was, now := base.enumUses(p.Namespace, pr), head.enumUses(np.Namespace, npr)
 				var changed strings.Builder
 				for i := range was {
-					if was[i].values != now[i].values {
+					if em[was[i].enum] != now[i].enum && was[i].values != now[i].values {
 						fmt.Fprintf(&changed, "\n         %s: %s -> %s", now[i].path, was[i].values, now[i].values)
 					}
 				}

@@ -700,7 +700,12 @@ func (m *Model) wireType(t TypeSpec, ns string, seen map[string]bool) string {
 	case t.Union != nil:
 		b = m.wireUnion(t.Union, ns, seen)
 	case t.Enum != nil:
-		b = "enum" + m.enumValues(t.Enum, ns)
+		// It has no model entry for R4 to check, so its cases stay in the layout.
+		var cases []string
+		for _, c := range sortedKeys(t.Enum.Cases) {
+			cases = append(cases, c+"="+m.constValue(ns, t.Enum.Cases[c]))
+		}
+		b = "enum{" + strings.Join(cases, ",") + "}"
 	default:
 		if k, ok := m.lookup(ns, b); ok && m.hasType(k) {
 			b = m.wireDecl(k, seen)
@@ -755,11 +760,16 @@ func (m *Model) wireStruct(s *Struct, ns string, seen map[string]bool) string {
 	return "struct(" + strings.Join(p, ",") + ")"
 }
 
-// enumValues renders the resolved values of an enum's cases.
+// enumValues renders the resolved values of an enum's cases, in decimal so that
+// two spellings of one number compare equal.
 func (m *Model) enumValues(e *Enum, ns string) string {
 	values := make([]string, 0, len(e.Cases))
 	for _, raw := range e.Cases {
-		values = append(values, m.constValue(ns, raw))
+		v := m.constValue(ns, raw)
+		if n, err := strconv.ParseInt(strings.ReplaceAll(v, "'", ""), 0, 64); err == nil {
+			v = strconv.FormatInt(n, 10)
+		}
+		values = append(values, v)
 	}
 	sort.Strings(values)
 	return "{" + strings.Join(values, ",") + "}"

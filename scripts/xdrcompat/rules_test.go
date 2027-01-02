@@ -1127,12 +1127,55 @@ func TestEnumValuesAreComparedAtEachField(t *testing.T) {
 	}
 }
 
+func TestUseSiteAndChangedEnumAreBothReported(t *testing.T) {
+	files := func(code, second string) map[string]string {
+		return map[string]string{
+			"enums.x": "enum Code { " + code + " }; enum A { A0 = 0 }; enum B { B0 = 0, B1 = 1 };",
+			"gw.x":    "program Gw { version Gw1 { Code get(void) = 1; " + second + " put(void) = 2; } = 1; } = 0x20000001;",
+		}
+	}
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), model(t, files("OK = 0", "A")), model(t, files("OK = 0, BAD = 1", "B")))
+	if len(got) != 2 || got[0].Subject != "enum Code" || !strings.Contains(got[1].Detail, "result: {0} -> {0,1}") {
+		t.Fatalf("want the changed enum and the changed use site: %#v", got)
+	}
+}
+
+func TestUseSitesOfProgramsSharingANumberAreNotCrossed(t *testing.T) {
+	m := model(t, map[string]string{"gw.x": "enum A { A0 = 0 }; enum B { B0 = 0, B1 = 1 };" +
+		"program One { version One1 { A get(void) = 1; } = 1; } = 0x20000001;" +
+		"program Two { version Two1 { B get(void) = 1; } = 1; } = 0x20000001;"})
+	if got := GatedCheck(mustGate(t, "gate gw.x\n"), m, m); len(got) != 0 {
+		t.Fatalf("a revision matches itself: %#v", got)
+	}
+}
+
+func TestEnumValueSpellingIsNotAChange(t *testing.T) {
+	files := func(ret string) map[string]string {
+		return map[string]string{"gw.x": "program Gw { version Gw1 { " + ret + " get(void) = 1; } = 1; } = 0x20000001;",
+			"enums.x": "enum A { A1 = 10 }; enum B { B1 = 0x0a };"}
+	}
+	if got := GatedCheck(mustGate(t, "gate gw.x\n"), model(t, files("A")), model(t, files("B"))); len(got) != 0 {
+		t.Fatalf("10 and 0x0a are one value: %#v", got)
+	}
+}
+
+func TestCollisionWithAProgramMovedOutOfAGatedFileIsGated(t *testing.T) {
+	gw := "program Gw { version Gw1 { void a(void) = 1; } = 1; } = 0x20000001;"
+	base := model(t, map[string]string{"gw.x": gw})
+	head := model(t, map[string]string{"moved.x": gw, "other.x": strings.ReplaceAll(gw, "Gw", "Other")})
+	got := GatedCheck(mustGate(t, "gate gw.x\n"), base, head)
+	if len(got) != 1 || got[0].Rule != "R8" || !got[0].Gated {
+		t.Fatalf("want one gated R8: %#v", got)
+	}
+}
+
 func TestInlineMembersResolveToTheirWireLayout(t *testing.T) {
 	cases := map[string][3]string{
 		"typedef in a struct":  {"struct { BitMap keys; } in;", "typedef unsigned int BitMap;", "typedef unsigned hyper BitMap;"},
 		"typedef in a union":   {"union switch (int k) { case 0: BitMap keys; } in;", "typedef unsigned int BitMap;", "typedef unsigned hyper BitMap;"},
 		"constant bound":       {"struct { int keys[MAXN]; } in;", "const MAXN = 4;", "const MAXN = 8;"},
 		"constant enum value":  {"enum { A = FIRST } in;", "const FIRST = 0;", "const FIRST = 1;"},
+		"swapped enum cases":   {"enum { OK = X, FAIL = Y } in;", "const X = 0; const Y = 1;", "const X = 1; const Y = 0;"},
 		"enum value of a case": {"union switch (Kind k) { case A: int a; } in;", "enum Kind { A = 0 };", "enum Kind { A = 1 };"},
 	}
 	for name, tc := range cases {
