@@ -52,6 +52,9 @@ unbounded hogd.DbAddressAuthDataBatchResult.address_auth_data_batch # predates t
 unbounded hogd.NativeTokenAgeBatch # predates the U rules
 unbounded hogd.NativeTokenAgeResults # predates the U rules
 
+# event_rpc.x
+unbounded hogd.EncodedTxEvent.pair # from our own executor; chain configuration bounds its size
+
 # exec_sched.x
 unbounded hogd.ExecProposeBatchResult # predates the U rules
 unbounded hogd.ExecValidateBatchResult # predates the U rules
@@ -61,9 +64,6 @@ unbounded hogd.NewContractBatch # predates the U rules
 unbounded hogd.StorageDeltaBatch # predates the U rules
 
 # indexer.x
-unbounded hogd.EventTopicFilter.topic0 # predates the U rules
-unbounded hogd.EventTopicFilter.topic1 # predates the U rules
-unbounded hogd.EventTopicFilter.topic2 # predates the U rules
 unbounded hogd.IdentifiedEventBatch # predates the U rules
 unbounded hogd.TransactionRefBatch # predates the U rules
 unbounded hogd.TxEventLogBatch # predates the U rules
@@ -85,7 +85,6 @@ unbounded hogd.ParallelBatch.segment_tokens # predates the U rules
 unbounded hogd.ParallelBatch.xdr # predates the U rules
 
 # repair.x
-unbounded hogd.MissingBlocks.spans # predates the U rules
 unbounded hogd.MissingTxs.signed_tx_hashes # predates the U rules
 unbounded hogd.RepairedBlocks.blocks # predates the U rules
 unbounded hogd.RepairedTxs.txs # predates the U rules

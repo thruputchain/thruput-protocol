@@ -28,7 +28,7 @@ A `default: void` arm decodes **zero bytes**. When a peer meets a discriminant
 added after it was built, it consumes the discriminant, matches the default,
 consumes nothing more, and then reads every following field out of the sender's
 arm payload. For a union embedded in a larger message that silently corrupts
-everything after it — including, in this schema, the multi-signature weight in
+everything after it, including, in this schema, the multi-signature weight in
 `address_auth.x:PublicKeyConfig`. Without the default the same message is a
 clean decode error, which is the correct outcome. XDR cannot skip an unknown
 arm; that is the premise the whole tool rests on, and R5 contradicted it.

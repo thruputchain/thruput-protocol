@@ -61,21 +61,30 @@ func exact(t *testing.T, got []Finding, want ...[4]string) {
 	}
 }
 
+// The remedies more than one test expects.
+const (
+	remedyR1       = "same number with a new layout is a SILENT break. Add a new procedure number, or declare P version 2 (R6)."
+	remedyR3Struct = "XDR is positional; a decoder cannot skip or reorder. Define a new struct and reach it from a new procedure."
+	remedyR3Union  = "union discriminants, case values, arm payloads, and default payloads are wire layout; define a new union and procedure/version"
+	remedyR4       = "never renumber an existing case; append a new one"
+	remedyR8       = "program numbers identify a service on the wire; allocate a distinct number (two versions of one program may share it)"
+)
+
 func TestOriginalRuleFixturesAreExact(t *testing.T) {
 	cases := []struct {
 		rule string
 		want [4]string
 	}{
-		{"r1", [4]string{"R1", "P.P1 proc 1 (call)", "signature changed\n         was: int call(int)\n         now: hyper call(int)", "same number with a new layout is a SILENT break. Add a new procedure number, or declare P version 2 (R6)."}},
+		{"r1", [4]string{"R1", "P.P1 proc 1 (call)", "signature changed\n         was: int call(int)\n         now: hyper call(int)", remedyR1}},
 		{"r2", [4]string{"R2", "P.P1 proc 1", "number reused: old_name -> reused", "allocate a new procedure number instead"}},
-		{"r3", [4]string{"R3", "struct Payload", "added \"int second\"", "XDR is positional; a decoder cannot skip or reorder. Define a new struct and reach it from a new procedure."}},
-		{"r4", [4]string{"R4", "enum State", "case DONE renumbered 1 -> 2", "never renumber an existing case; append a new one"}},
+		{"r3", [4]string{"R3", "struct Payload", "added \"int second\"", remedyR3Struct}},
+		{"r4", [4]string{"R4", "enum State", "case DONE renumbered 1 -> 2", remedyR4}},
 		// Not a rule of its own since R5 was withdrawn, but dropping a default
 		// arm is still a layout change, and it is the direction that stays a
 		// break: a message an old peer could decode becomes one it cannot.
-		{"default_arm_removal", [4]string{"R3", "union Result", "wire layout changed\n         was: union(enum;0=>int,default=>void)\n         now: union(enum;0=>int)", "union discriminants, case values, arm payloads, and default payloads are wire layout; define a new union and procedure/version"}},
+		{"default_arm_removal", [4]string{"R3", "union Result", "wire layout changed\n         was: union(enum;0=>int,default=>void)\n         now: union(enum;0=>int)", remedyR3Union}},
 		{"r7", [4]string{"R7", "program P (0x1001)", "program was deleted outright", "deprecate across a release before removing; peers still call it"}},
-		{"r8", [4]string{"R8", "program number 0x1001", "new owner(s) B make the owner set: A, B", "program numbers identify a service on the wire; allocate a distinct number (two versions of one program may share it)"}},
+		{"r8", [4]string{"R8", "program number 0x1001", "new owner(s) B make the owner set: A, B", remedyR8}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.rule+" fail", func(t *testing.T) {
@@ -84,7 +93,7 @@ func TestOriginalRuleFixturesAreExact(t *testing.T) {
 			// it, the signature of every procedure carrying the union.
 			if tc.rule == "default_arm_removal" {
 				exact(t, got,
-					[4]string{"R1", "P.P1 proc 1 (call)", "signature changed\n         was: union(enum;0=>int,default=>void) call()\n         now: union(enum;0=>int) call()", "same number with a new layout is a SILENT break. Add a new procedure number, or declare P version 2 (R6)."},
+					[4]string{"R1", "P.P1 proc 1 (call)", "signature changed\n         was: union(enum;0=>int,default=>void) call()\n         now: union(enum;0=>int) call()", remedyR1},
 					tc.want,
 				)
 				return
@@ -139,14 +148,14 @@ func firstTypedef(m *Model) string { return m.Typedefs[sortedKeys(m.Typedefs)[0]
 
 func TestConstantsResolveInBoundsAndEnums(t *testing.T) {
 	b, h := pair(t, "const LIMIT = 16; struct Packet { opaque bytes[LIMIT]; };", "const LIMIT = 32; struct Packet { opaque bytes[LIMIT]; };")
-	exact(t, Check(b, h), [4]string{"R3", "struct Packet", "resolved field layout changed through a referenced typedef or constant", "XDR is positional; a decoder cannot skip or reorder. Define a new struct and reach it from a new procedure."})
+	exact(t, Check(b, h), [4]string{"R3", "struct Packet", "resolved field layout changed through a referenced typedef or constant", remedyR3Struct})
 	b, h = pair(t, "const DONE_VALUE = 1; enum State { READY = 0, DONE = DONE_VALUE };", "const DONE_VALUE = 2; enum State { READY = 0, DONE = DONE_VALUE };")
-	exact(t, Check(b, h), [4]string{"R4", "enum State", "case DONE renumbered 1 -> 2", "never renumber an existing case; append a new one"})
+	exact(t, Check(b, h), [4]string{"R4", "enum State", "case DONE renumbered 1 -> 2", remedyR4})
 }
 
 func TestUnionLayoutAndArmOrder(t *testing.T) {
 	b, h := pair(t, "union Choice switch (int kind) { case 0: int n; default: void; };", "union Choice switch (bool kind) { case 1: hyper n; default: int fallback; };")
-	exact(t, Check(b, h), [4]string{"R3", "union Choice", "wire layout changed\n         was: union(int;0=>int,default=>void)\n         now: union(bool;1=>hyper,default=>int)", "union discriminants, case values, arm payloads, and default payloads are wire layout; define a new union and procedure/version"})
+	exact(t, Check(b, h), [4]string{"R3", "union Choice", "wire layout changed\n         was: union(int;0=>int,default=>void)\n         now: union(bool;1=>hyper,default=>int)", remedyR3Union})
 	b, h = pair(t, "union Choice switch (int kind) { case 0: int n; case 1: hyper h; default: void; };", "union Choice switch (int kind) { case 1: hyper h; case 0: int n; default: void; };")
 	exact(t, Check(b, h))
 }
@@ -165,7 +174,7 @@ func TestMissingDefaultArmIsNotAFinding(t *testing.T) {
 	// Newly declared and reachable from a program: the exact shape R5 fired on.
 	exact(t, Check(model(t, map[string]string{"wire.x": "program P { version P1 { int call(int)=1; }=1; }=1;"}),
 		model(t, map[string]string{"wire.x": boundary})),
-		[4]string{"R1", "P.P1 proc 1 (call)", "signature changed\n         was: int call(int)\n         now: U call(int)", "same number with a new layout is a SILENT break. Add a new procedure number, or declare P version 2 (R6)."})
+		[4]string{"R1", "P.P1 proc 1 (call)", "signature changed\n         was: int call(int)\n         now: U call(int)", remedyR1})
 
 	// Unchanged across revisions: nothing to say about it at all.
 	b, h := pair(t, boundary, boundary)
@@ -199,7 +208,7 @@ func TestProcedureQualifiersAreWireSignificant(t *testing.T) {
 		t.Fatalf("receive: %#v", core(got))
 	}
 	for _, f := range got {
-		if f.Remedy != "same number with a new layout is a SILENT break. Add a new procedure number, or declare P version 2 (R6)." {
+		if f.Remedy != remedyR1 {
 			t.Fatalf("remedy %q", f.Remedy)
 		}
 	}
@@ -208,13 +217,13 @@ func TestProcedureQualifiersAreWireSignificant(t *testing.T) {
 func TestNamespacesDoNotOverwriteAndRenameAloneIsQuiet(t *testing.T) {
 	base := model(t, map[string]string{"a.x": "namespace A { struct Item { int value; }; }", "b.x": "namespace B { struct Item { int value; }; }"})
 	head := model(t, map[string]string{"a.x": "namespace A { struct Item { hyper value; }; }", "b.x": "namespace B { struct Item { int value; }; }"})
-	exact(t, Check(base, head), [4]string{"R3", "struct Item", "removed \"int value\"; added \"hyper value\"", "XDR is positional; a decoder cannot skip or reorder. Define a new struct and reach it from a new procedure."})
+	exact(t, Check(base, head), [4]string{"R3", "struct Item", "removed \"int value\"; added \"hyper value\"", remedyR3Struct})
 	base = model(t, map[string]string{"a.x": "namespace Old { struct Item { int value; }; }"})
 	head = model(t, map[string]string{"a.x": "namespace New { struct Item { int value; }; }"})
 	exact(t, Check(base, head))
 	base = model(t, map[string]string{"old.x": "namespace Old { struct Unique { int value; }; }"})
 	head = model(t, map[string]string{"new.x": "namespace New { struct Unique { hyper value; }; }"})
-	exact(t, Check(base, head), [4]string{"R3", "struct Unique", "removed \"int value\"; added \"hyper value\"", "XDR is positional; a decoder cannot skip or reorder. Define a new struct and reach it from a new procedure."})
+	exact(t, Check(base, head), [4]string{"R3", "struct Unique", "removed \"int value\"; added \"hyper value\"", remedyR3Struct})
 }
 
 func TestAmbiguousDuplicatesAreErrors(t *testing.T) {
@@ -243,7 +252,7 @@ func TestR8OwnerSetGrandfathering(t *testing.T) {
 	baseSrc := "program SchedDb { version A1 { void a(void)=1; }=1; }=0x7ee79998; program SchedEvent { version B1 { void b(void)=1; }=1; }=0x7ee79998;" +
 		" program AuthMempool { version C1 { void c(void)=1; }=1; }=0x8aa87aa7; program Wallet { version D1 { void d(void)=1; }=1; }=0x8aa87aa7;"
 	b, h := pair(t, baseSrc, baseSrc+" program Attacker { version X1 { void x(void)=1; }=1; }=0x7ee79998;")
-	exact(t, Check(b, h), [4]string{"R8", "program number 0x7ee79998", "new owner(s) Attacker make the owner set: Attacker, SchedDb, SchedEvent", "program numbers identify a service on the wire; allocate a distinct number (two versions of one program may share it)"})
+	exact(t, Check(b, h), [4]string{"R8", "program number 0x7ee79998", "new owner(s) Attacker make the owner set: Attacker, SchedDb, SchedEvent", remedyR8})
 	// Existing exact owner sets remain grandfathered.
 	b, h = pair(t, baseSrc, baseSrc)
 	exact(t, Check(b, h))
@@ -267,10 +276,7 @@ func git(t *testing.T, dir string, args ...string) string {
 	return strings.TrimSpace(string(b))
 }
 func TestLoadRevisionExcludesNestedTestdata(t *testing.T) {
-	d := t.TempDir()
-	git(t, d, "init")
-	git(t, d, "config", "user.email", "test@example.com")
-	git(t, d, "config", "user.name", "Test")
+	d := gateRepo(t)
 	if err := os.WriteFile(filepath.Join(d, "real.x"), []byte("struct Real { int n; };"), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -292,15 +298,8 @@ func TestLoadRevisionExcludesNestedTestdata(t *testing.T) {
 }
 
 func TestParseFailureExitsTwoAndFailsCIWrapper(t *testing.T) {
-	d := t.TempDir()
-	git(t, d, "init")
-	git(t, d, "config", "user.email", "test@example.com")
-	git(t, d, "config", "user.name", "Test")
-	if err := os.WriteFile(filepath.Join(d, "bad.x"), []byte("struct Broken { int value;"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	git(t, d, "add", ".")
-	git(t, d, "commit", "-m", "broken")
+	d := gateRepo(t)
+	commitFile(t, d, "bad.x", "struct Broken { int value;")
 
 	binary := filepath.Join(t.TempDir(), "xdrcompat")
 	build := exec.Command("go", "build", "-o", binary, ".")
@@ -323,21 +322,9 @@ func TestParseFailureExitsTwoAndFailsCIWrapper(t *testing.T) {
 }
 
 func TestCIWrapperKeepsFindingsAdvisoryAndInitialPushUsesEmptyTree(t *testing.T) {
-	d := t.TempDir()
-	git(t, d, "init")
-	git(t, d, "config", "user.email", "test@example.com")
-	git(t, d, "config", "user.name", "Test")
-	write := func(src string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(d, "wire.x"), []byte(src), 0600); err != nil {
-			t.Fatal(err)
-		}
-		git(t, d, "add", ".")
-		git(t, d, "commit", "-m", "revision")
-	}
-	write("program P { version P1 { int call(int)=1; }=1; }=1;")
-	base := git(t, d, "rev-parse", "HEAD")
-	write("program P { version P1 { hyper call(int)=1; }=1; }=1;")
+	d := gateRepo(t)
+	base := commitFile(t, d, "wire.x", "program P { version P1 { int call(int)=1; }=1; }=1;")
+	commitFile(t, d, "wire.x", "program P { version P1 { hyper call(int)=1; }=1; }=1;")
 	cmd := exec.Command("bash", "ci-wrapper.sh", d, base, "HEAD")
 	cmd.Env = noPullRequestEnv()
 	output, err := cmd.CombinedOutput()
@@ -504,21 +491,9 @@ func mustAtoi(t *testing.T, s string) int {
 // only thing a reviewer ever sees, and a silent reporting path is the same as
 // no checker at all.
 func TestCIWrapperReportsFindingsWhereAReviewerLooks(t *testing.T) {
-	d := t.TempDir()
-	git(t, d, "init")
-	git(t, d, "config", "user.email", "test@example.com")
-	git(t, d, "config", "user.name", "Test")
-	write := func(src string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(d, "wire.x"), []byte(src), 0600); err != nil {
-			t.Fatal(err)
-		}
-		git(t, d, "add", ".")
-		git(t, d, "commit", "-m", "revision")
-	}
-	write("program P { version P1 { int call(int)=1; }=1; }=1;")
-	base := git(t, d, "rev-parse", "HEAD")
-	write("program P { version P1 { hyper call(int)=1; }=1; }=1;")
+	d := gateRepo(t)
+	base := commitFile(t, d, "wire.x", "program P { version P1 { int call(int)=1; }=1; }=1;")
+	commitFile(t, d, "wire.x", "program P { version P1 { hyper call(int)=1; }=1; }=1;")
 
 	summary := filepath.Join(t.TempDir(), "summary.md")
 	cmd := exec.Command("bash", "ci-wrapper.sh", d, base, "HEAD")
@@ -664,30 +639,18 @@ func TestParseGate(t *testing.T) {
 }
 
 func TestLoadGateReadsHeadRevision(t *testing.T) {
-	d := t.TempDir()
-	git(t, d, "init")
-	git(t, d, "config", "user.email", "test@example.com")
-	git(t, d, "config", "user.name", "Test")
-	if err := os.WriteFile(filepath.Join(d, "a.x"), []byte("struct A { int a; };"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	git(t, d, "add", ".")
-	git(t, d, "commit", "-m", "no gate")
-	first := git(t, d, "rev-parse", "HEAD")
+	d := gateRepo(t)
+	first := commitFile(t, d, "a.x", "struct A { int a; };")
 	g, err := LoadGate(d, first, first)
 	if err != nil || len(g.Files) != 0 {
 		t.Fatalf("missing file is an empty gate: %v %#v", err, g)
 	}
-	if err := os.WriteFile(filepath.Join(d, "rpc-gate.txt"), []byte("gate a.x\n"), 0600); err != nil {
-		t.Fatal(err)
-	}
-	git(t, d, "add", ".")
-	git(t, d, "commit", "-m", "gate")
+	commitFile(t, d, gateFile, "gate a.x\n")
 	if g, err = LoadGate(d, first, "HEAD"); err != nil || !g.Files["a.x"] {
 		t.Fatalf("gate at head: %v %#v", err, g)
 	}
 	// The working copy is never read.
-	if err := os.WriteFile(filepath.Join(d, "rpc-gate.txt"), []byte("gate b.x\n"), 0600); err != nil {
+	if err := os.WriteFile(filepath.Join(d, gateFile), []byte("gate b.x\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if g, err = LoadGate(d, first, "HEAD"); err != nil || g.Files["b.x"] {
@@ -699,22 +662,10 @@ func TestLoadGateReadsHeadRevision(t *testing.T) {
 }
 
 func TestCIWrapperFailsOnGatedFinding(t *testing.T) {
-	d := t.TempDir()
-	git(t, d, "init")
-	git(t, d, "config", "user.email", "test@example.com")
-	git(t, d, "config", "user.name", "Test")
-	write := func(name, src string) {
-		t.Helper()
-		if err := os.WriteFile(filepath.Join(d, name), []byte(src), 0600); err != nil {
-			t.Fatal(err)
-		}
-		git(t, d, "add", ".")
-		git(t, d, "commit", "-m", "revision")
-	}
-	write("rpc-gate.txt", "gate gated.x\n")
-	write("gated.x", "program G { version G1 { int call(int)=1; }=1; }=1;")
-	base := git(t, d, "rev-parse", "HEAD")
-	write("gated.x", "program G { version G1 { hyper call(int)=1; }=1; }=1;")
+	d := gateRepo(t)
+	commitFile(t, d, gateFile, "gate gated.x\n")
+	base := commitFile(t, d, "gated.x", "program G { version G1 { int call(int)=1; }=1; }=1;")
+	commitFile(t, d, "gated.x", "program G { version G1 { hyper call(int)=1; }=1; }=1;")
 
 	wrapper, err := filepath.Abs("ci-wrapper.sh")
 	if err != nil {
@@ -775,9 +726,9 @@ func commitFile(t *testing.T, d, name, content string) string {
 
 func TestLoadGateUnionsBaseAndHead(t *testing.T) {
 	d := gateRepo(t)
-	base := commitFile(t, d, "rpc-gate.txt", "gate operator.x\n")
-	removedLine := commitFile(t, d, "rpc-gate.txt", "gate other.x\n")
-	deleted := commitFile(t, d, "rpc-gate.txt", "")
+	base := commitFile(t, d, gateFile, "gate operator.x\n")
+	removedLine := commitFile(t, d, gateFile, "gate other.x\n")
+	deleted := commitFile(t, d, gateFile, "")
 
 	// The head deletes the gate file: the base's gate still applies.
 	g, err := LoadGate(d, base, deleted)
@@ -872,7 +823,7 @@ func TestGatedFindingsAnnotateFirstAsErrors(t *testing.T) {
 func TestLoadGateWarnsAboutUnknownGatedFile(t *testing.T) {
 	d := gateRepo(t)
 	commitFile(t, d, "a.x", "struct A { int a; };")
-	head := commitFile(t, d, "rpc-gate.txt", "gate a.x\ngate typo.x\n")
+	head := commitFile(t, d, gateFile, "gate a.x\ngate typo.x\n")
 	g, err := LoadGate(d, head, head)
 	if err != nil {
 		t.Fatal(err)

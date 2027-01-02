@@ -669,7 +669,7 @@ func (m *Model) constLookup(ns, v string) (string, bool) {
 // A constant may name another constant (`const LIMIT = BASE;`). Resolving only
 // one level leaves the canonical layout as the alias name, identical on both
 // revisions, so a change to the terminal value reports nothing even though the
-// encoded width moved — a silent wire break. Follow the chain to its end.
+// encoded width moved: a silent wire break. Follow the chain to its end.
 //
 // A cycle terminates deterministically at the name that closed it; such input
 // is malformed, and looping would be worse than an arbitrary answer.

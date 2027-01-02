@@ -7,6 +7,17 @@
 
 namespace hogd {
 
+/// A transaction's event log and body, already encoded, so the event server
+/// stores and hashes them without decoding them.
+struct EncodedTxEvent {
+  /// XDR(TxEventLog) || XDR(ProposedTransaction).
+  opaque pair<>;
+  /// The lengths of the two ends of `pair`, which are what the events hash
+  /// covers: the TxEventLog and the NondeterministicProposalData.
+  unsigned int event_log_length;
+  unsigned int nondeterministic_data_length;
+};
+
 program EventExecutor
 {
   version EventExecutor1
@@ -44,8 +55,7 @@ program EventExecutor
     // entry for each OutboundQueueInsert that was not discarded. The event
     // server collects them for the block's outbound tree, which holds each
     // message once (see OutboundHash), so the batch may repeat one.
-    RPCError eventexecutor_emit_event(BlockID, TransactionID, TxEventLog,
-                                      ProposedTransaction,
+    RPCError eventexecutor_emit_event(BlockID, TransactionID, EncodedTxEvent,
                                       OutboundMessageBatch) = 30;
   } = 1;
 } = 0x8aa81224;

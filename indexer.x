@@ -44,7 +44,13 @@ default:
 
 enum BlockLookupOutcome {
   BlockFound = 0,
-  BlockNotFound = 1
+  BlockNotFound = 1,
+  /// Block query history is not ready yet.
+  BlockNotReady = 2,
+  /// The indexer could not read or verify its stored block metadata.
+  BlockInternalFailure = 3,
+  /// This database was built without block-query metadata. Rebuild it.
+  BlockQueryNotSupported = 4
 };
 
 struct IndexedBlock {
@@ -71,6 +77,9 @@ typedef TxInfo TxInfoBatch<>;
 const kMaxContractAddressesPerEventFilter = 5;
 /// Max filters per query, chosen like `kMaxContractAddressesPerEventFilter`.
 const kMaxEventFiltersPerQuery = 5;
+/// Max topics one position of an `EventTopicFilter` lists, chosen like
+/// `kMaxContractAddressesPerEventFilter`.
+const kMaxTopicsPerPosition = 5;
 
 typedef ContractAddress ContractAddressList<kMaxContractAddressesPerEventFilter>;
 
@@ -78,16 +87,16 @@ typedef ContractAddress ContractAddressList<kMaxContractAddressesPerEventFilter>
 ///   - An empty list means "match anything at this position."
 ///   - A non-empty list means "match if the event's topic at this
 ///     position is in this list."  OR within a position, AND across
-///     positions.
+///     positions.  A list's order is deliberately unspecified.
 ///
 /// Partial match: a filter that specifies only topic0 matches events
 /// with more topics.  Extra topics on the event past the filter's
 /// specified positions are ignored.  (This is the ethereum getLogs /
 /// stellar-rpc post-#358 semantics.)
 struct EventTopicFilter {
-  Topic topic0<>;
-  Topic topic1<>;
-  Topic topic2<>;
+  Topic topic0<kMaxTopicsPerPosition>;
+  Topic topic1<kMaxTopicsPerPosition>;
+  Topic topic2<kMaxTopicsPerPosition>;
 };
 
 /// A single event-filter predicate: events must be emitted by one of
@@ -243,11 +252,8 @@ struct TransactionRefPage {
 /// broken or still-opening node is not rendered as an empty chain.
 enum IndexerQueryOutcome {
   IndexerQueryOk = 0,
-  /// The indexer cannot serve the query yet: its database is not open
-  /// (still starting up, or shut down), or, for block queries, no block
-  /// is indexed yet or the block projection is still being built.
-  /// Transient from the cluster's point of view: retry, or ask a healthy
-  /// node.
+  /// The database is not open or no block is indexed yet.
+  /// Retry or ask a ready node.
   IndexerQueryNotReady = 1,
   /// Unrecoverable backend failure (corrupt record, storage error).
   /// Details are in the indexer's logs.
@@ -260,7 +266,9 @@ enum IndexerQueryOutcome {
   /// The indexer cannot serve the history required by a continuation: its
   /// serving watermark is below the cursor's saved bound, or its target block
   /// is not yet indexed. Preserve the cursor; do not silently narrow the walk.
-  IndexerQueryHistoryUnavailable = 4
+  IndexerQueryHistoryUnavailable = 4,
+  /// This database lacks the query projection. Rebuild it.
+  IndexerQueryNotSupported = 5
 };
 
 union EventPageResult switch (IndexerQueryOutcome outcome) {
@@ -299,8 +307,9 @@ program IndexerBlockExplorer
 
     // The canonical consensus value and transaction count for a retained,
     // indexed height. Heights outside ready indexed coverage return
-    // BlockNotFound. An index that is not ready or has an internal failure
-    // returns an x23 SYSTEM_ERR, not a miss.
+    // BlockNotFound. Startup returns BlockNotReady; a database without
+    // block-query metadata returns BlockQueryNotSupported. Storage faults
+    // return BlockInternalFailure.
     BlockLookupResult get_block_by_height(BlockHeight) = 2;
 
     // Paginated, filtered events query.  A candidate event matches

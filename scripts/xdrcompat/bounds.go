@@ -2,7 +2,9 @@ package main
 
 import (
 	"fmt"
+	"maps"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -86,14 +88,7 @@ func ParseWireLimits(text string) (*WireLimits, error) {
 }
 
 func loadWireLimitsAt(repo, ref string) (*WireLimits, bool, error) {
-	listing, err := gitOutput(repo, "ls-tree", "--name-only", ref, "--", wireLimitsFile)
-	if err != nil {
-		return nil, false, err
-	}
-	if strings.TrimSpace(listing) == "" {
-		return newWireLimits(), false, nil
-	}
-	text, err := gitOutput(repo, "show", ref+":"+wireLimitsFile)
+	text, found, err := readFileAt(repo, ref, wireLimitsFile)
 	if err != nil {
 		return nil, false, err
 	}
@@ -101,7 +96,7 @@ func loadWireLimitsAt(repo, ref string) (*WireLimits, bool, error) {
 	if err != nil {
 		return nil, false, fmt.Errorf("%s: %w", ref, err)
 	}
-	return l, true, nil
+	return l, found, nil
 }
 
 // LoadWireLimits reads wire-limits.txt from both revisions, with git, never
@@ -228,8 +223,7 @@ func (s *wireSurface) spec(ns string, t TypeSpec, at, from, root, origin string)
 	if inlineAggregate(t.Base) {
 		// The parser keeps an inline aggregate as text. Its `<>`s belong to
 		// this declaration, and the types it names are walked from here.
-		w := &inlineWalker{toks: tokenize(t.Base)}
-		s.inlineSpec(w, ns, at, from, root, origin, t.String())
+		s.inlineSpec(&cursor{toks: tokenize(t.Base)}, ns, at, from, root, origin, t.String())
 		return
 	}
 	if k, ok := s.m.lookup(ns, t.Base); ok && s.m.hasType(k) {
@@ -237,33 +231,12 @@ func (s *wireSurface) spec(ns string, t TypeSpec, at, from, root, origin string)
 	}
 }
 
-// inlineWalker reads an inline aggregate as parseTypeOrInline writes it:
-// `struct{T;T}`, `union<D>{L|L=>T,default=>T}` and `enum{N=V}`, where each T
-// is a type with its `*` and suffix, and may itself be inline.
-type inlineWalker struct {
-	toks []string
-	i    int
-}
-
-func (w *inlineWalker) peek(n int) string {
-	if w.i+n < len(w.toks) {
-		return w.toks[w.i+n]
-	}
-	return ""
-}
-
-func (w *inlineWalker) next() string {
-	t := w.peek(0)
-	if t != "" {
-		w.i++
-	}
-	return t
-}
-
-// inlineSpec walks one type of an inline aggregate. Only type positions name
-// types: case labels, enum cases and bounds are values, even when a type in
-// another namespace has the same short name.
-func (s *wireSurface) inlineSpec(w *inlineWalker, ns, at, from, root, origin, decl string) {
+// inlineSpec walks one type of an inline aggregate, as parseTypeOrInline writes
+// it: `struct{T;T}`, `union<D>{L|L=>T,default=>T}` and `enum{N=V}`, where each T
+// is a type with its `*` and suffix, and may itself be inline. Only type
+// positions name types: case labels, enum cases and bounds are values, even when
+// a type in another namespace has the same short name.
+func (s *wireSurface) inlineSpec(w *cursor, ns, at, from, root, origin, decl string) {
 	switch w.peek(0) {
 	case "":
 		return
@@ -272,9 +245,7 @@ func (s *wireSurface) inlineSpec(w *inlineWalker, ns, at, from, root, origin, de
 		w.next() // {
 		for w.peek(0) != "" && w.peek(0) != "}" {
 			s.inlineSpec(w, ns, at, from, root, origin, decl)
-			if w.peek(0) == ";" {
-				w.next()
-			}
+			w.accept(";")
 		}
 		w.next() // }
 	case "union":
@@ -290,9 +261,7 @@ func (s *wireSurface) inlineSpec(w *inlineWalker, ns, at, from, root, origin, de
 			w.next() // =
 			w.next() // >
 			s.inlineSpec(w, ns, at, from, root, origin, decl)
-			if w.peek(0) == "," {
-				w.next()
-			}
+			w.accept(",")
 		}
 		w.next() // }
 	case "enum":
@@ -307,9 +276,7 @@ func (s *wireSurface) inlineSpec(w *inlineWalker, ns, at, from, root, origin, de
 			s.follow(from, k, root)
 		}
 	}
-	if w.peek(0) == "*" {
-		w.next()
-	}
+	w.accept("*")
 	switch w.peek(0) {
 	case "<":
 		w.next()
@@ -542,7 +509,7 @@ func CheckWireLimits(base, head *WireLimits, enforced bool, baseModel, headModel
 		}
 	}
 	headPrograms, basePrograms := programNumbers(headModel), programNumbers(baseModel)
-	for _, n := range sortedUint32Keys(l.Trusted) {
+	for _, n := range slices.Sorted(maps.Keys(l.Trusted)) {
 		if !headPrograms[n] {
 			line := fmt.Sprintf("trusted 0x%x", n)
 			stale(line, line, basePrograms[n])
@@ -561,13 +528,4 @@ func CheckWireLimits(base, head *WireLimits, enforced bool, baseModel, headModel
 		out = append(out, f)
 	}
 	return out
-}
-
-func sortedUint32Keys[V any](m map[uint32]V) []uint32 {
-	o := make([]uint32, 0, len(m))
-	for k := range m {
-		o = append(o, k)
-	}
-	sort.Slice(o, func(i, j int) bool { return o[i] < o[j] })
-	return o
 }
