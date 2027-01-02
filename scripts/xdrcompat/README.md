@@ -102,8 +102,8 @@ allow-versions 0x20000000 3 # v1 stays until the v0.2 clients are gone
 - Enums that a gated program reaches through its arguments and results are
   closed too, wherever they are declared. Adding, removing, or renumbering a
   case of one is a gated R4 finding. So is a procedure that keeps its number
-  but reaches a different set of enum values, for example because its result
-  changed to another enum.
+  but accepts or returns different enum values in any field, for example because
+  its result changed to another enum.
 - `retired <program-number> <version-number> # <reason>`: an interface version
   that was removed on purpose. The reason is required. The program number is
   hex (`0x20000000`) or decimal. It is a number, not a name, because two

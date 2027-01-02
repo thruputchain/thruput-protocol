@@ -1068,11 +1068,86 @@ func TestSwappingTheEnumAtAGatedUseSiteIsGated(t *testing.T) {
 		"gw.x":    "program Gw { version Gw1 { OutcomeV2 get(void) = 1; } = 1; } = 0x20000001;",
 	})
 	got := GatedCheck(mustGate(t, "gate program 0x20000001\n"), base, head)
-	if len(got) != 1 || got[0].Rule != "R4" || !got[0].Gated || !strings.Contains(got[0].Detail, "was: {0,1}") || !strings.Contains(got[0].Detail, "now: {0,1,2}") {
+	if len(got) != 1 || got[0].Rule != "R4" || !got[0].Gated || !strings.Contains(got[0].Detail, "result: {0,1} -> {0,1,2}") {
 		t.Fatalf("want one gated R4 for the use site: %#v", got)
 	}
 	if got := GatedCheck(mustGate(t, ""), base, head); len(got) != 0 {
 		t.Fatalf("an ungated program may swap enums: %#v", got)
+	}
+}
+
+func TestEnumValuesAreComparedAtEachField(t *testing.T) {
+	const narrow, wide = "{0,1}", "{0,1,2}"
+	cases := map[string]struct{ base, head, want string }{
+		"struct field": {
+			"struct Reply { A x; B y; A z; };",
+			"struct Reply { A x; B y; B z; };",
+			"result.z: " + narrow + " -> " + wide,
+		},
+		"swapped fields": {
+			"struct Reply { A x; B y; };",
+			"struct Reply { B x; A y; };",
+			"result.y: " + wide + " -> " + narrow,
+		},
+		"second use of a struct": {
+			"struct InA { A v; }; struct InB { B v; }; struct Reply { InA x; InB y; InA z; };",
+			"struct InA { A v; }; struct InB { B v; }; struct Reply { InA x; InB y; InB z; };",
+			"result.z.v: " + narrow + " -> " + wide,
+		},
+		"inline arm": {
+			"struct Reply { A x; B y; union switch (int k) { case 0: struct { A z; } in; } u; };",
+			"struct Reply { A x; B y; union switch (int k) { case 0: struct { B z; } in; } u; };",
+			"result.u.in.z: " + narrow + " -> " + wide,
+		},
+		"reordered arms": {
+			"union Reply switch (int k) { case 0: A a; case 1: B b; };",
+			"union Reply switch (int k) { case 1: B b; case 0: A a; };",
+			"",
+		},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			files := func(reply string) map[string]string {
+				return map[string]string{
+					"shared.x": "enum A { A0 = 0, A1 = 1 }; enum B { B0 = 0, B1 = 1, B2 = 2 }; " + reply,
+					"gw.x":     "program Gw { version Gw1 { Reply get(void) = 1; } = 1; } = 0x20000001;",
+				}
+			}
+			got := GatedCheck(mustGate(t, "gate gw.x\n"), model(t, files(tc.base)), model(t, files(tc.head)))
+			if tc.want == "" {
+				if len(got) != 0 {
+					t.Fatalf("want no finding: %#v", got)
+				}
+				return
+			}
+			if len(got) != 1 || got[0].Rule != "R4" || !got[0].Gated || !strings.Contains(got[0].Detail, tc.want) {
+				t.Fatalf("want one gated R4 with %q: %#v", tc.want, got)
+			}
+		})
+	}
+}
+
+func TestInlineMembersResolveToTheirWireLayout(t *testing.T) {
+	cases := map[string][3]string{
+		"typedef in a struct":  {"struct { BitMap keys; } in;", "typedef unsigned int BitMap;", "typedef unsigned hyper BitMap;"},
+		"typedef in a union":   {"union switch (int k) { case 0: BitMap keys; } in;", "typedef unsigned int BitMap;", "typedef unsigned hyper BitMap;"},
+		"constant bound":       {"struct { int keys[MAXN]; } in;", "const MAXN = 4;", "const MAXN = 8;"},
+		"constant enum value":  {"enum { A = FIRST } in;", "const FIRST = 0;", "const FIRST = 1;"},
+		"enum value of a case": {"union switch (Kind k) { case A: int a; } in;", "enum Kind { A = 0 };", "enum Kind { A = 1 };"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			files := func(decl string) map[string]string {
+				return map[string]string{
+					"shared.x": decl + " struct Claim { " + tc[0] + " };",
+					"gw.x":     "program Gw { version Gw1 { void query(Claim) = 1; } = 1; } = 0x20000001;",
+				}
+			}
+			got := GatedCheck(mustGate(t, "gate gw.x\n"), model(t, files(tc[1])), model(t, files(tc[2])))
+			if !slices.ContainsFunc(got, func(f Finding) bool { return f.Rule == "R1" && f.Gated }) {
+				t.Fatalf("want a gated R1 for the procedure: %#v", got)
+			}
+		})
 	}
 }
 

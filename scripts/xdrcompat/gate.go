@@ -330,52 +330,67 @@ func versionLifecycleFindings(g *Gate, head *Model, gated map[uint32]bool) []Fin
 	return out
 }
 
-// enumsReachedFrom returns the keys of the enums that types reach, in the
-// order they are first met.
-func (m *Model) enumsReachedFrom(ns string, types []TypeSpec) []string {
-	var out []string
-	seen := map[string]bool{}
-	var visit func(ns string, t TypeSpec)
-	visit = func(ns string, t TypeSpec) {
-		// An anonymous struct or union has no model entry, only its members.
-		for _, member := range t.Inline {
-			visit(ns, member)
-		}
-		k, ok := m.lookup(ns, t.Base)
-		if !ok || seen[k] || !m.hasType(k) {
-			return
-		}
-		seen[k] = true
-		switch {
-		case m.Enums[k] != nil:
-			out = append(out, k)
-		case m.Typedefs[k] != nil:
-			td := m.Typedefs[k]
-			visit(td.Namespace, td.Type)
-		case m.Structs[k] != nil:
-			s := m.Structs[k]
-			for _, f := range s.Fields {
-				visit(s.Namespace, f.Type)
-			}
-		case m.Unions[k] != nil:
-			u := m.Unions[k]
-			visit(u.Namespace, u.Discriminant.Type)
-			for _, arm := range u.Arms {
-				visit(u.Namespace, arm.Field.Type)
-			}
-			if u.Default != nil {
-				visit(u.Namespace, u.Default.Type)
-			}
-		}
-	}
-	for _, t := range types {
-		visit(ns, t)
+// enumUse is one field that carries a named enum.
+type enumUse struct {
+	path   string // from the procedure, such as "result.code"
+	enum   string // model key
+	values string
+}
+
+// enumUses returns every field of a procedure that carries a named enum. Two
+// procedures with the same wire signature list their uses in the same order.
+func (m *Model) enumUses(ns string, pr Proc) []enumUse {
+	out := m.enumUsesIn(ns, Field{Name: "result", Type: pr.Ret}, "", nil)
+	for i, arg := range pr.Args {
+		out = append(out, m.enumUsesIn(ns, Field{Name: fmt.Sprintf("arg%d", i+1), Type: arg}, "", nil)...)
 	}
 	return out
 }
 
-func procTypes(pr Proc) []TypeSpec {
-	return append([]TypeSpec{pr.Ret}, pr.Args...)
+// enumUsesIn follows wireType: within holds the declarations being expanded,
+// so a recursive type ends but a type used twice is listed twice.
+func (m *Model) enumUsesIn(ns string, f Field, parent string, within []string) []enumUse {
+	path := strings.TrimPrefix(parent+"."+f.Name, ".")
+	s, u := f.Type.Struct, f.Type.Union
+	if s == nil && u == nil {
+		k, ok := m.lookup(ns, f.Type.Base)
+		if !ok || slices.Contains(within, k) {
+			return nil
+		}
+		if e := m.Enums[k]; e != nil {
+			return []enumUse{{path, k, m.enumValues(e, e.Namespace)}}
+		}
+		within = append(slices.Clone(within), k)
+		if td := m.Typedefs[k]; td != nil {
+			return m.enumUsesIn(td.Namespace, Field{Name: f.Name, Type: td.Type}, parent, within)
+		}
+		if s = m.Structs[k]; s != nil {
+			ns = s.Namespace
+		}
+		if u = m.Unions[k]; u != nil {
+			ns = u.Namespace
+		}
+	}
+	var out []enumUse
+	if s != nil {
+		for _, member := range s.Fields {
+			out = append(out, m.enumUsesIn(ns, member, path, within)...)
+		}
+	}
+	if u != nil {
+		out = append(out, m.enumUsesIn(ns, u.Discriminant, path, within)...)
+		arms := slices.Clone(u.Arms)
+		slices.SortFunc(arms, func(a, b Arm) int {
+			return strings.Compare(m.armLabels(u, a, ns), m.armLabels(u, b, ns))
+		})
+		for _, arm := range arms {
+			out = append(out, m.enumUsesIn(ns, arm.Field, path, within)...)
+		}
+		if u.Default != nil {
+			out = append(out, m.enumUsesIn(ns, *u.Default, path, within)...)
+		}
+	}
+	return out
 }
 
 // reachableEnums maps every enum that a gated program reaches to the name of
@@ -390,9 +405,9 @@ func reachableEnums(m *Model, gated map[uint32]bool) map[string]string {
 		for _, vn := range sortedIntKeys(p.Versions) {
 			v := p.Versions[vn]
 			for _, pn := range sortedIntKeys(v.Procs) {
-				for _, k := range m.enumsReachedFrom(p.Namespace, procTypes(v.Procs[pn])) {
-					if _, exists := enums[k]; !exists {
-						enums[k] = p.Name
+				for _, use := range m.enumUses(p.Namespace, v.Procs[pn]) {
+					if _, exists := enums[use.enum]; !exists {
+						enums[use.enum] = p.Name
 					}
 				}
 			}
@@ -401,25 +416,10 @@ func reachableEnums(m *Model, gated map[uint32]bool) map[string]string {
 	return enums
 }
 
-// closedValues renders the value set of each enum a procedure reaches.
-func (m *Model) closedValues(ns string, pr Proc) []string {
-	var out []string
-	for _, k := range m.enumsReachedFrom(ns, procTypes(pr)) {
-		e := m.Enums[k]
-		values := make([]string, 0, len(e.Cases))
-		for _, raw := range e.Cases {
-			values = append(values, m.constValue(e.Namespace, raw))
-		}
-		slices.Sort(values)
-		out = append(out, "{"+strings.Join(values, ",")+"}")
-	}
-	return out
-}
-
 // closedEnumUseSites reports a procedure of a gated program that keeps its
-// number but reaches different enum values, for example because its result
-// changed to another enum with more cases. Both enums are one integer on the
-// wire, so the signature check does not see it.
+// number and layout but carries different enum values in some field, for
+// example because its result changed to another enum with more cases. Both enums
+// are one integer on the wire, so the signature check does not see it.
 func closedEnumUseSites(base, head *Model, gated map[uint32]bool) []Finding {
 	headByNumber := map[int]*Program{}
 	for _, pk := range sortedKeys(head.Programs) {
@@ -446,14 +446,24 @@ func closedEnumUseSites(base, head *Model, gated map[uint32]bool) []Finding {
 				if !kept {
 					continue
 				}
-				was, now := base.closedValues(p.Namespace, pr), head.closedValues(np.Namespace, npr)
-				if slices.Equal(was, now) {
+				// R1 already reports a changed layout, whose fields do not line up.
+				if base.procWireSignature(pr, p.Namespace) != head.procWireSignature(npr, np.Namespace) {
+					continue
+				}
+				was, now := base.enumUses(p.Namespace, pr), head.enumUses(np.Namespace, npr)
+				var changed strings.Builder
+				for i := range was {
+					if was[i].values != now[i].values {
+						fmt.Fprintf(&changed, "\n         %s: %s -> %s", now[i].path, was[i].values, now[i].values)
+					}
+				}
+				if changed.Len() == 0 {
 					continue
 				}
 				out = append(out, Finding{
 					Rule:          "R4",
 					Subject:       fmt.Sprintf("%s.%s proc %d (%s)", p.Name, v.Name, pn, pr.Name),
-					Detail:        fmt.Sprintf("the enum values it carries changed\n         was: %s\n         now: %s", strings.Join(was, " "), strings.Join(now, " ")),
+					Detail:        "the enum values it carries changed" + changed.String(),
 					Remedy:        "enums on gated interfaces are closed; add the value in a new program version",
 					BaseOrigin:    pr.Origin.Path,
 					HeadOrigin:    npr.Origin.Path,

@@ -18,9 +18,11 @@ type TypeSpec struct {
 	Base    string
 	Pointer bool
 	Suffix  string
-	// Inline holds the member types of an anonymous struct or union, whose
-	// Base is its rendered text.
-	Inline []TypeSpec
+	// An anonymous struct, union or enum sets one of these, and Base is its
+	// rendered text. Its names resolve in the namespace of the use site.
+	Struct *Struct
+	Union  *Union
+	Enum   *Enum
 }
 
 func (t TypeSpec) String() string {
@@ -244,8 +246,7 @@ func parseSuffix(c *cursor) string {
 	return o + b.String() + cl
 }
 func parseTypeSpec(c *cursor) TypeSpec {
-	t := TypeSpec{}
-	t.Base, t.Inline = parseTypeOrInline(c)
+	t := parseTypeOrInline(c)
 	t.Pointer = c.accept("*")
 	t.Suffix = parseSuffix(c)
 	return t
@@ -278,20 +279,20 @@ func parseValue(c *cursor, stops ...string) string {
 	}
 	return b.String()
 }
-func parseTypeOrInline(c *cursor) (string, []TypeSpec) {
+func parseTypeOrInline(c *cursor) TypeSpec {
 	if c.peek(0) == "struct" && c.peek(1) == "{" {
 		c.next()
 		c.expect("{")
 		var f []string
-		var members []TypeSpec
+		s := &Struct{}
 		for c.peek(0) != "" && c.peek(0) != "}" {
 			d := parseDeclaration(c)
 			f = append(f, d.Type.String())
-			members = append(members, d.Type)
+			s.Fields = append(s.Fields, d)
 			c.accept(";")
 		}
 		c.expect("}")
-		return "struct{" + strings.Join(f, ";") + "}", members
+		return TypeSpec{Base: "struct{" + strings.Join(f, ";") + "}", Struct: s}
 	}
 	if c.peek(0) == "union" && c.peek(1) == "switch" {
 		c.next()
@@ -302,19 +303,14 @@ func parseTypeOrInline(c *cursor) (string, []TypeSpec) {
 		c.expect("{")
 		a, def := parseArms(c)
 		c.expect("}")
-		members := []TypeSpec{d.Type}
-		for _, arm := range a {
-			members = append(members, arm.Field.Type)
-		}
-		if def != nil {
-			members = append(members, def.Type)
-		}
-		return "union<" + d.Type.String() + ">{" + strings.Join(canonicalArms(a, def), ",") + "}", members
+		base := "union<" + d.Type.String() + ">{" + strings.Join(canonicalArms(a, def), ",") + "}"
+		return TypeSpec{Base: base, Union: &Union{Discriminant: d, Arms: a, Default: def}}
 	}
 	if c.peek(0) == "enum" && c.peek(1) == "{" {
 		c.next()
 		c.expect("{")
 		var cs []string
+		e := &Enum{Cases: map[string]string{}}
 		for c.peek(0) != "" && c.peek(0) != "}" {
 			n := c.next()
 			v := ""
@@ -322,12 +318,13 @@ func parseTypeOrInline(c *cursor) (string, []TypeSpec) {
 				v = parseValue(c, ",", "}")
 			}
 			cs = append(cs, n+"="+v)
+			e.Cases[n] = v
 			c.accept(",")
 		}
 		c.expect("}")
-		return "enum{" + strings.Join(cs, ",") + "}", nil
+		return TypeSpec{Base: "enum{" + strings.Join(cs, ",") + "}", Enum: e}
 	}
-	return parseBase(c), nil
+	return TypeSpec{Base: parseBase(c)}
 }
 func parseArms(c *cursor) ([]Arm, *Field) {
 	var a []Arm
@@ -697,8 +694,17 @@ func suffixParts(s string) (string, string) {
 }
 func (m *Model) wireType(t TypeSpec, ns string, seen map[string]bool) string {
 	b := t.Base
-	if k, ok := m.lookup(ns, b); ok && m.hasType(k) {
-		b = m.wireDecl(k, seen)
+	switch {
+	case t.Struct != nil:
+		b = m.wireStruct(t.Struct, ns, seen)
+	case t.Union != nil:
+		b = m.wireUnion(t.Union, ns, seen)
+	case t.Enum != nil:
+		b = "enum" + m.enumValues(t.Enum, ns)
+	default:
+		if k, ok := m.lookup(ns, b); ok && m.hasType(k) {
+			b = m.wireDecl(k, seen)
+		}
 	}
 	if t.Pointer {
 		b = "optional(" + b + ")"
@@ -729,11 +735,7 @@ func (m *Model) wireDecl(k string, seen map[string]bool) string {
 		return m.wireType(d.Type, d.Namespace, n)
 	}
 	if d := m.Structs[k]; d != nil {
-		p := make([]string, len(d.Fields))
-		for i, f := range d.Fields {
-			p[i] = m.wireType(f.Type, d.Namespace, n)
-		}
-		return "struct(" + strings.Join(p, ",") + ")"
+		return m.wireStruct(d, d.Namespace, n)
 	}
 	if d := m.Enums[k]; d != nil {
 		// Every XDR enum is one 32-bit integer. Its cases constrain valid
@@ -741,29 +743,57 @@ func (m *Model) wireDecl(k string, seen map[string]bool) string {
 		return "enum"
 	}
 	if d := m.Unions[k]; d != nil {
-		return m.wireUnion(d, n)
+		return m.wireUnion(d, d.Namespace, n)
 	}
 	return k
 }
-func (m *Model) wireUnion(u *Union, seen map[string]bool) string {
+func (m *Model) wireStruct(s *Struct, ns string, seen map[string]bool) string {
+	p := make([]string, len(s.Fields))
+	for i, f := range s.Fields {
+		p[i] = m.wireType(f.Type, ns, seen)
+	}
+	return "struct(" + strings.Join(p, ",") + ")"
+}
+
+// enumValues renders the resolved values of an enum's cases.
+func (m *Model) enumValues(e *Enum, ns string) string {
+	values := make([]string, 0, len(e.Cases))
+	for _, raw := range e.Cases {
+		values = append(values, m.constValue(ns, raw))
+	}
+	sort.Strings(values)
+	return "{" + strings.Join(values, ",") + "}"
+}
+func (m *Model) wireUnion(u *Union, ns string, seen map[string]bool) string {
 	var p []string
 	for _, a := range u.Arms {
-		l := make([]string, len(a.Labels))
-		for i, x := range a.Labels {
-			l[i] = m.unionLabelValue(u, x)
-		}
-		sort.Strings(l)
-		p = append(p, strings.Join(l, "|")+"=>"+m.wireType(a.Field.Type, u.Namespace, seen))
+		p = append(p, m.armLabels(u, a, ns)+"=>"+m.wireType(a.Field.Type, ns, seen))
 	}
 	if u.Default != nil {
-		p = append(p, "default=>"+m.wireType(u.Default.Type, u.Namespace, seen))
+		p = append(p, "default=>"+m.wireType(u.Default.Type, ns, seen))
 	}
 	sort.Strings(p)
-	return "union(" + m.wireType(u.Discriminant.Type, u.Namespace, seen) + ";" + strings.Join(p, ",") + ")"
+	return "union(" + m.wireType(u.Discriminant.Type, ns, seen) + ";" + strings.Join(p, ",") + ")"
 }
-func (m *Model) unionLabelValue(u *Union, value string) string {
-	value = m.constValue(u.Namespace, value)
-	if key, ok := m.lookup(u.Namespace, u.Discriminant.Type.Base); ok {
+
+// armLabels renders the resolved case labels of an arm, independent of the
+// order they are declared in.
+func (m *Model) armLabels(u *Union, a Arm, ns string) string {
+	l := make([]string, len(a.Labels))
+	for i, x := range a.Labels {
+		l[i] = m.unionLabelValue(u, x, ns)
+	}
+	sort.Strings(l)
+	return strings.Join(l, "|")
+}
+func (m *Model) unionLabelValue(u *Union, value, ns string) string {
+	value = m.constValue(ns, value)
+	if enum := u.Discriminant.Type.Enum; enum != nil {
+		if enumValue, present := enum.Cases[value]; present {
+			return m.constValue(ns, enumValue)
+		}
+	}
+	if key, ok := m.lookup(ns, u.Discriminant.Type.Base); ok {
 		if enum := m.Enums[key]; enum != nil {
 			if enumValue, present := enum.Cases[value]; present {
 				return m.constValue(enum.Namespace, enumValue)
